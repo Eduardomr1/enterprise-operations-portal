@@ -97,4 +97,31 @@ public sealed class ValidatorAndExporterTests
         csv.Should().Contain("\"Hardware, \"\"Tier-1\"\" Rack\"");
         csv.Should().Contain("12500.50");
     }
+
+    [Fact]
+    public void CsvReportExporter_ExportAuditCsv_EscapesJsonMetadataAndSummaryPerRfc4180()
+    {
+        var exporter = new CsvReportExporter();
+        var eventId = Guid.Parse("77777777-7777-7777-7777-777777777701");
+        var auditEvent = new AuditEventDto(
+            eventId,
+            "Orders",
+            "Order.Approved",
+            "OperationalOrder",
+            "33333333-3333-3333-3333-333333333301",
+            "Eduardo Maytorena",
+            "admin@opscore.local",
+            "Approved order \"ORD-2026-0099\", reserving 25000.00 USD.",
+            "{\"orderNumber\":\"ORD-2026-0099\",\"departmentCode\":\"ENG-03\"}",
+            new DateTime(2026, 11, 28, 19, 0, 0, DateTimeKind.Utc));
+
+        var bytes = exporter.ExportAuditCsv([auditEvent]);
+        var csv = Encoding.UTF8.GetString(bytes.Skip(3).ToArray());
+
+        bytes.Take(3).Should().Equal(Encoding.UTF8.GetPreamble());
+        csv.Should().StartWith("Id,OccurredAtUtc,Category,Action,EntityType,EntityId,ActorName,ActorEmail,Summary,MetadataJson");
+        csv.Should().Contain(eventId.ToString("D"));
+        csv.Should().Contain("\"Approved order \"\"ORD-2026-0099\"\", reserving 25000.00 USD.\"");
+        csv.Should().Contain("\"{\"\"orderNumber\"\":\"\"ORD-2026-0099\"\",\"\"departmentCode\"\":\"\"ENG-03\"\"}\"");
+    }
 }

@@ -203,4 +203,95 @@ public sealed class ApiWorkflowIntegrationTests(OpsCoreWebAppFactory factory) : 
         var simResp = await adminClient.SendAsync(badWebhookReq);
         simResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
+
+    [Fact]
+    public async Task AuditTrail_RecordsOrderApprovalAndTokenReuseDetection_AndExportsValidCsv()
+    {
+        // 1. Audit endpoints require authentication
+        var anonClient = factory.CreateClient();
+        var unauthResp = await anonClient.GetAsync("/api/v1/audit");
+        unauthResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // 2. Authenticate and approve a new operational order
+        var (client, initialAuth) = await CreateAuthenticatedClientAsync();
+
+        var createReq = new CreateOrderRequest(
+            "Immutable Audit Compliance Storage",
+            "Provision WORM compliance archive for enterprise audit telemetry.",
+            DatabaseSeeder.DeptOpsId,
+            OrderCategory.Compliance,
+            OrderPriority.High,
+            DateTime.UtcNow.AddDays(12),
+            EstimatedAmount: 9_500m,
+            Currency: "USD",
+            Lines: null,
+            SubmitImmediately: true);
+
+        var createResp = await client.PostAsJsonAsync("/api/v1/orders", createReq, JsonOptions);
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var createdOrder = await createResp.Content.ReadFromJsonAsync<OperationalOrderDetailDto>(JsonOptions);
+        createdOrder.Should().NotBeNull();
+
+        var approveResp = await client.PostAsync($"/api/v1/orders/{createdOrder!.Id}/approve", null);
+        approveResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Query audit trail filtered for this Order.Approved event
+        var approvalAudit = await client.GetFromJsonAsync<PagedResult<AuditEventDto>>(
+            $"/api/v1/audit?category=Orders&action=Order.Approved&search={Uri.EscapeDataString(createdOrder.OrderNumber)}",
+            JsonOptions);
+
+        approvalAudit.Should().NotBeNull();
+        approvalAudit!.Items.Should().ContainSingle(e =>
+            e.Category == "Orders"
+            && e.Action == "Order.Approved"
+            && e.EntityType == "OperationalOrder"
+            && e.EntityId == createdOrder.Id.ToString()
+            && e.ActorEmail == "admin@opscore.local");
+
+        var approvalEvent = approvalAudit.Items.Single();
+        using (var metaDoc = JsonDocument.Parse(approvalEvent.MetadataJson))
+        {
+            metaDoc.RootElement.GetProperty("orderNumber").GetString().Should().Be(createdOrder.OrderNumber);
+            metaDoc.RootElement.GetProperty("estimatedAmount").GetDecimal().Should().Be(9_500m);
+        }
+
+        // 3. Trigger refresh token rotation followed by replay attack to record Auth.TokenReuseDetected
+        var rotateResp = await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokenRequest(initialAuth.RefreshToken), JsonOptions);
+        rotateResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var replayResp = await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokenRequest(initialAuth.RefreshToken), JsonOptions);
+        replayResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Query audit trail for Auth.TokenReuseDetected event
+        var reuseAudit = await client.GetFromJsonAsync<PagedResult<AuditEventDto>>(
+            "/api/v1/audit?category=Auth&action=Auth.TokenReuseDetected",
+            JsonOptions);
+
+        reuseAudit.Should().NotBeNull();
+        reuseAudit!.Items.Should().NotBeEmpty();
+        reuseAudit.Items.Should().Contain(e =>
+            e.Category == "Auth"
+            && e.Action == "Auth.TokenReuseDetected"
+            && e.EntityType == "RefreshToken"
+            && e.ActorEmail == "admin@opscore.local");
+
+        var reuseEvent = reuseAudit.Items.First();
+        using (var reuseMeta = JsonDocument.Parse(reuseEvent.MetadataJson))
+        {
+            reuseMeta.RootElement.GetProperty("tokenFamilyId").GetString().Should().NotBeNullOrWhiteSpace();
+        }
+
+        // 4. Verify CSV export returns UTF-8 BOM, RFC 4180 headers, and both audit records
+        var csvResp = await client.GetAsync("/api/v1/audit/export/csv");
+        csvResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        csvResp.Content.Headers.ContentType!.MediaType.Should().Be("text/csv");
+
+        var csvBytes = await csvResp.Content.ReadAsByteArrayAsync();
+        csvBytes.Take(3).Should().Equal(Encoding.UTF8.GetPreamble());
+        var csvText = Encoding.UTF8.GetString(csvBytes.Skip(3).ToArray());
+        csvText.Should().StartWith("Id,OccurredAtUtc,Category,Action,EntityType,EntityId,ActorName,ActorEmail,Summary,MetadataJson");
+        csvText.Should().Contain("Order.Approved");
+        csvText.Should().Contain(createdOrder.OrderNumber);
+        csvText.Should().Contain("Auth.TokenReuseDetected");
+    }
 }
