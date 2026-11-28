@@ -1,0 +1,72 @@
+@inherits LayoutComponentBase
+@inject AuthSessionState Session
+@inject OpsCoreApiClient Api
+@inject NavigationManager Navigation
+@implements IDisposable
+
+@if (!Session.IsAuthenticated)
+{
+    @Body
+}
+else
+{
+    <div class="app-shell">
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-title">OPSCORE ERP</div>
+                <div class="brand-sub">Enterprise Operations Portal</div>
+            </div>
+
+            <nav class="nav-links">
+                <NavLink class="nav-item" href="" Match="NavLinkMatch.All">Executive Dashboard</NavLink>
+                <NavLink class="nav-item" href="orders">Operational Orders</NavLink>
+                <NavLink class="nav-item" href="finance">Budgets &amp; Ledger</NavLink>
+                <NavLink class="nav-item" href="integrations">Monday &amp; Wrike Sync</NavLink>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div><strong>@Session.CurrentUser?.FullName</strong></div>
+                <div>@Session.CurrentUser?.Role</div>
+                <div style="margin-top:4px;font-size:11px;">JWT Rotation Active</div>
+            </div>
+        </aside>
+
+        <div class="main-area">
+            <header class="topbar">
+                <div>
+                    <span style="font-weight:600;color:#0f172a;">OpsCore Enterprise Stack</span>
+                    <span style="margin-left:8px;color:#64748b;">.NET 9 &bull; SQL Server ACID &bull; Dapper Analytics</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:12px;">
+                    <span class="badge badge-blue">@Session.CurrentUser?.Role</span>
+                    <span style="color:#475569;font-size:13px;">@Session.CurrentUser?.Email</span>
+                    <button class="btn btn-secondary btn-sm" @onclick="SignOutAsync">Sign Out</button>
+                </div>
+            </header>
+
+            <main class="content-body">
+                @Body
+            </main>
+        </div>
+    </div>
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        Session.OnChange += HandleSessionChanged;
+    }
+
+    private void HandleSessionChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task SignOutAsync()
+    {
+        await Api.LogoutAsync();
+        Navigation.NavigateTo("/login", forceLoad: false);
+    }
+
+    public void Dispose()
+    {
+        Session.OnChange -= HandleSessionChanged;
+    }
+}

@@ -1,0 +1,15 @@
+<span class="badge @ResolveCssClass()">@Value</span>
+
+@code {
+    [Parameter, EditorRequired] public string Value { get; set; } = string.Empty;
+
+    private string ResolveCssClass() => Value switch
+    {
+        "Completed" or "Delivered" or "BudgetAllocation" => "badge-green",
+        "Approved" or "InProgress" or "Commitment" or "MondayCom" => "badge-blue",
+        "PendingApproval" or "High" or "Adjustment" or "Wrike" => "badge-amber",
+        "Critical" or "Rejected" or "Failed" or "DeadLetter" or "Overdue" => "badge-red",
+        "Expense" or "Reversal" => "badge-purple",
+        _ => "badge-slate"
+    };
+}

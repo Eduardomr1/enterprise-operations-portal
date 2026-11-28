@@ -1,0 +1,189 @@
+@page "/finance"
+@inject OpsCoreApiClient Api
+@inject AuthSessionState Session
+@inject FileDownloadService Downloads
+@inject NavigationManager Navigation
+
+@if (!Session.IsAuthenticated)
+{
+    <div class="card">Redirecting to sign-in...</div>
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>Corporate Finance &amp; General Ledger</h1>
+            <p class="page-subtitle">Department budget envelopes, ACID allocations, and immutable double-checked financial audit postings.</p>
+        </div>
+        <button class="btn btn-secondary" @onclick="ExportLedgerCsvAsync">Export Ledger CSV</button>
+    </div>
+
+    <ProblemBanner ErrorMessage="@_error" SuccessMessage="@_success" OnDismiss="() => { _error = null; _success = null; }" />
+
+    <section class="kpi-grid">
+        @foreach (var d in _departments)
+        {
+            <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span class="badge badge-blue">@d.Code</span>
+                    <span style="font-size:12px;color:#64748b;">@d.CostCenterCode</span>
+                </div>
+                <div style="font-weight:700;margin:8px 0 4px;">@d.Name</div>
+                <div style="font-size:20px;font-weight:700;">@d.AvailableBudget.ToString("C0") <span style="font-size:12px;font-weight:400;color:#64748b;">available</span></div>
+                <div class="kpi-meta">Budget: @d.AnnualBudget.ToString("C0") &bull; Utilization: @d.UtilizationPercentage.ToString("F1")%</div>
+            </div>
+        }
+    </section>
+
+    @if (Session.CanManageFinance && _departments.Count > 0)
+    {
+        <div class="card" style="margin-bottom:18px;">
+            <div class="card-title">Allocate Supplemental Budget (ACID Transaction)</div>
+            <div class="toolbar" style="margin-bottom:0;">
+                <select class="select" @bind="_allocDeptId">
+                    @foreach (var d in _departments)
+                    {
+                        <option value="@d.Id">@d.Code — @d.Name</option>
+                    }
+                </select>
+                <input class="input" type="number" step="100" style="width:150px;" placeholder="Amount (USD)" @bind="_allocAmount" />
+                <input class="input" style="width:160px;" placeholder="Ref Code (e.g. Q4-SUPP)" @bind="_allocRef" />
+                <input class="input" style="min-width:240px;flex:1;" placeholder="Justification..." @bind="_allocDesc" />
+                <button class="btn btn-primary" @onclick="SubmitAllocationAsync">Post Allocation</button>
+            </div>
+        </div>
+    }
+
+    <div class="card">
+        <div class="toolbar">
+            <input class="input" style="min-width:220px;" placeholder="Search entry #, reference, posted by..." @bind="_ledgerFilter.Search" />
+            <select class="select" @bind="_selectedDept">
+                <option value="">All Departments</option>
+                @foreach (var d in _departments)
+                {
+                    <option value="@d.Id">@d.Code — @d.Name</option>
+                }
+            </select>
+            <select class="select" @bind="_selectedType">
+                <option value="">All Entry Types</option>
+                @foreach (var t in Enum.GetValues<LedgerEntryType>())
+                {
+                    <option value="@t">@t</option>
+                }
+            </select>
+            <button class="btn btn-primary btn-sm" @onclick="LoadLedgerAsync">Filter Ledger</button>
+        </div>
+
+        @if (_ledger is null)
+        {
+            <div>Loading financial ledger...</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Entry #</th>
+                            <th>Department</th>
+                            <th>Type</th>
+                            <th>Amount</th>
+                            <th>Reference</th>
+                            <th>Description</th>
+                            <th>Posted By</th>
+                            <th>Posted (UTC)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var e in _ledger.Items)
+                        {
+                            <tr>
+                                <td><code>@e.EntryNumber</code></td>
+                                <td>@e.DepartmentCode</td>
+                                <td><StatusBadge Value="@e.EntryType" /></td>
+                                <td><strong>@e.Amount.ToString("C2")</strong></td>
+                                <td>@e.ReferenceCode</td>
+                                <td>@e.Description</td>
+                                <td>@e.PostedBy</td>
+                                <td>@e.PostedAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<DepartmentSummaryDto> _departments = [];
+    private PagedResult<FinancialLedgerEntryDto>? _ledger;
+    private readonly LedgerFilterQuery _ledgerFilter = new() { Page = 1, PageSize = 25 };
+
+    private string _selectedDept = string.Empty;
+    private string _selectedType = string.Empty;
+    private Guid _allocDeptId;
+    private decimal _allocAmount = 50_000m;
+    private string _allocRef = "FY-SUPP-01";
+    private string _allocDesc = "Supplemental Q4 capital expansion allocation";
+
+    private string? _error;
+    private string? _success;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        await RefreshAllAsync();
+    }
+
+    private async Task RefreshAllAsync()
+    {
+        try
+        {
+            _departments = await Api.GetDepartmentsAsync();
+            if (_allocDeptId == Guid.Empty && _departments.Count > 0) _allocDeptId = _departments[0].Id;
+            await LoadLedgerAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task LoadLedgerAsync()
+    {
+        _error = null;
+        try
+        {
+            _ledgerFilter.DepartmentId = Guid.TryParse(_selectedDept, out var d) ? d : null;
+            _ledgerFilter.EntryType = Enum.TryParse<LedgerEntryType>(_selectedType, out var t) ? t : null;
+            _ledger = await Api.GetLedgerAsync(_ledgerFilter);
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task SubmitAllocationAsync()
+    {
+        _error = null;
+        _success = null;
+        try
+        {
+            var updated = await Api.AllocateBudgetAsync(new AllocateBudgetRequest(_allocDeptId, _allocAmount, _allocRef, _allocDesc));
+            _success = $"Allocated {_allocAmount:C0} to {updated.Code}. New available balance: {updated.AvailableBudget:C0}.";
+            await RefreshAllAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task ExportLedgerCsvAsync()
+    {
+        try
+        {
+            var bytes = await Api.ExportLedgerCsvAsync(_ledgerFilter);
+            await Downloads.DownloadBytesAsync($"opscore-ledger-{DateTime.UtcNow:yyyyMMdd}.csv", "text/csv;charset=utf-8", bytes);
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+}

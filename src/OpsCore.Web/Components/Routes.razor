@@ -1,0 +1,15 @@
+<Router AppAssembly="typeof(Program).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <LayoutView Layout="typeof(MainLayout)">
+            <div class="card">
+                <h2>Page Not Found</h2>
+                <p>The requested module route does not exist in OpsCore ERP.</p>
+                <a class="btn btn-primary" href="/">Return to Executive Dashboard</a>
+            </div>
+        </LayoutView>
+    </NotFound>
+</Router>

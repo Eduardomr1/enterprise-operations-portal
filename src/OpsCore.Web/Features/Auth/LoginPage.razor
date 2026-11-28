@@ -1,0 +1,79 @@
+@page "/login"
+@inject OpsCoreApiClient Api
+@inject AuthSessionState Session
+@inject NavigationManager Navigation
+
+<div class="login-shell">
+    <div class="login-card">
+        <div style="margin-bottom:20px;">
+            <span class="badge badge-blue">OPSCORE ENTERPRISE STACK</span>
+            <h1 style="margin:10px 0 4px;font-size:22px;">Enterprise Operations Portal</h1>
+            <p style="margin:0;color:#64748b;font-size:13px;">Sign in with JWT Bearer authentication &amp; rotating refresh tokens.</p>
+        </div>
+
+        <ProblemBanner ErrorMessage="@_error" OnDismiss="() => _error = null" />
+
+        <div class="form-group">
+            <label for="email">Corporate Email</label>
+            <input id="email" class="input" type="email" @bind="_email" placeholder="admin@opscore.local" />
+        </div>
+
+        <div class="form-group">
+            <label for="password">Password</label>
+            <input id="password" class="input" type="password" @bind="_password" />
+        </div>
+
+        <button class="btn btn-primary" style="width:100%;margin-top:6px;" disabled="@_isBusy" @onclick="SubmitLoginAsync">
+            @(_isBusy ? "Authenticating..." : "Sign In")
+        </button>
+
+        <div style="margin-top:20px;padding-top:16px;border-top:1px solid #e2e8f0;">
+            <div style="font-size:12px;font-weight:600;color:#475569;margin-bottom:8px;">Quick Demo Personas (Password: OpsAdmin2026!)</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-secondary btn-sm" @onclick='() => FillDemo("admin@opscore.local")'>Admin</button>
+                <button class="btn btn-secondary btn-sm" @onclick='() => FillDemo("ops.manager@opscore.local")'>Ops Manager</button>
+                <button class="btn btn-secondary btn-sm" @onclick='() => FillDemo("fpna.analyst@opscore.local")'>FP&amp;A Analyst</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string _email = "admin@opscore.local";
+    private string _password = "OpsAdmin2026!";
+    private string? _error;
+    private bool _isBusy;
+
+    protected override void OnInitialized()
+    {
+        if (Session.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/");
+        }
+    }
+
+    private void FillDemo(string email)
+    {
+        _email = email;
+        _password = "OpsAdmin2026!";
+    }
+
+    private async Task SubmitLoginAsync()
+    {
+        _error = null;
+        _isBusy = true;
+        try
+        {
+            await Api.LoginAsync(new LoginRequest(_email, _password));
+            Navigation.NavigateTo("/");
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+}

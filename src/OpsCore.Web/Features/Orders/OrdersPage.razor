@@ -1,0 +1,547 @@
+@page "/orders"
+@using System.Text
+@using System.Text.Json
+@inject OpsCoreApiClient Api
+@inject AuthSessionState Session
+@inject FileDownloadService Downloads
+@inject NavigationManager Navigation
+
+@if (!Session.IsAuthenticated)
+{
+    <div class="card">Redirecting to sign-in...</div>
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>Operational Orders &amp; Approval Workflow</h1>
+            <p class="page-subtitle">Dynamic filtering, multi-line SKU orders, ACID budget reservation, and automated Monday.com / Wrike sync.</p>
+        </div>
+        <div class="toolbar" style="margin-bottom:0;">
+            <button class="btn btn-secondary" @onclick="ExportCsvAsync">Export CSV</button>
+            <button class="btn btn-secondary" @onclick="ExportJsonAsync">Export JSON</button>
+            <button class="btn btn-primary" @onclick="OpenCreateModal">+ New Operational Order</button>
+        </div>
+    </div>
+
+    <ProblemBanner ErrorMessage="@_error" SuccessMessage="@_success" OnDismiss="ClearMessages" />
+
+    <div class="card" style="margin-bottom:18px;">
+        <div class="toolbar" style="margin-bottom:0;">
+            <input class="input" style="min-width:220px;" placeholder="Search order #, title, external task..." @bind="_filter.Search" />
+
+            <select class="select" @bind="_selectedDept">
+                <option value="">All Departments</option>
+                @foreach (var d in _departments)
+                {
+                    <option value="@d.Id">@d.Code — @d.Name</option>
+                }
+            </select>
+
+            <select class="select" @bind="_selectedStatus">
+                <option value="">All Statuses</option>
+                @foreach (var s in Enum.GetValues<OrderStatus>())
+                {
+                    <option value="@s">@s</option>
+                }
+            </select>
+
+            <select class="select" @bind="_selectedPriority">
+                <option value="">All Priorities</option>
+                @foreach (var p in Enum.GetValues<OrderPriority>())
+                {
+                    <option value="@p">@p</option>
+                }
+            </select>
+
+            <select class="select" @bind="_filter.SortBy">
+                <option value="createdAt">Sort: Created Date</option>
+                <option value="amount">Sort: Amount</option>
+                <option value="dueDate">Sort: Due Date</option>
+                <option value="priority">Sort: Priority</option>
+                <option value="status">Sort: Status</option>
+            </select>
+
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;">
+                <input type="checkbox" @bind="_onlyOverdue" /> Overdue only
+            </label>
+
+            <button class="btn btn-primary btn-sm" @onclick="ApplyFiltersAsync">Apply Filters</button>
+            <button class="btn btn-secondary btn-sm" @onclick="ResetFiltersAsync">Reset</button>
+        </div>
+    </div>
+
+    <div class="card">
+        @if (_pagedOrders is null)
+        {
+            <div>Loading operational orders...</div>
+        }
+        else if (_pagedOrders.Items.Count == 0)
+        {
+            <div>No operational orders matched your current filters.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Order #</th>
+                            <th>Title</th>
+                            <th>Department</th>
+                            <th>Category</th>
+                            <th>Priority</th>
+                            <th>Status</th>
+                            <th>Estimated</th>
+                            <th>Actual</th>
+                            <th>External Task</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in _pagedOrders.Items)
+                        {
+                            <tr>
+                                <td><strong>@item.OrderNumber</strong></td>
+                                <td>@item.Title</td>
+                                <td>@item.DepartmentCode</td>
+                                <td>@item.Category</td>
+                                <td><StatusBadge Value="@item.Priority" /></td>
+                                <td>
+                                    <StatusBadge Value="@item.Status" />
+                                    @if (item.IsOverdue)
+                                    {
+                                        <StatusBadge Value="Overdue" />
+                                    }
+                                </td>
+                                <td>@item.EstimatedAmount.ToString("C2")</td>
+                                <td>@(item.ActualAmount.HasValue ? item.ActualAmount.Value.ToString("C2") : "—")</td>
+                                <td>@(item.ExternalTaskId ?? "—")</td>
+                                <td>
+                                    <button class="btn btn-secondary btn-sm" @onclick="() => InspectOrderAsync(item.Id)">Inspect</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:13px;color:#475569;">
+                <span>Showing @_pagedOrders.Items.Count of @_pagedOrders.TotalCount orders (Page @_pagedOrders.Page of @Math.Max(1, _pagedOrders.TotalPages))</span>
+                <div style="display:flex;gap:8px;">
+                    <button class="btn btn-secondary btn-sm" disabled="@(!_pagedOrders.HasPreviousPage)" @onclick="PreviousPageAsync">Previous</button>
+                    <button class="btn btn-secondary btn-sm" disabled="@(!_pagedOrders.HasNextPage)" @onclick="NextPageAsync">Next</button>
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (_selectedOrder is not null)
+    {
+        <div class="modal-backdrop">
+            <div class="modal-panel">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+                    <div>
+                        <span class="badge badge-slate">@_selectedOrder.OrderNumber</span>
+                        <h2 style="margin:6px 0 4px;">@_selectedOrder.Title</h2>
+                        <div style="font-size:12px;color:#64748b;">
+                            @_selectedOrder.DepartmentCode (@_selectedOrder.DepartmentName) &bull; Requested by @_selectedOrder.RequestedByName
+                        </div>
+                    </div>
+                    <button class="btn btn-secondary btn-sm" @onclick="() => _selectedOrder = null">Close</button>
+                </div>
+
+                <p style="margin:14px 0;color:#334155;">@_selectedOrder.Description</p>
+
+                <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:14px;">
+                    <div>
+                        <div style="font-size:11px;color:#64748b;">STATUS</div>
+                        <StatusBadge Value="@_selectedOrder.Status" />
+                    </div>
+                    <div>
+                        <div style="font-size:11px;color:#64748b;">ESTIMATED</div>
+                        <strong>@_selectedOrder.EstimatedAmount.ToString("C2")</strong>
+                    </div>
+                    <div>
+                        <div style="font-size:11px;color:#64748b;">ACTUAL SETTLED</div>
+                        <strong>@(_selectedOrder.ActualAmount?.ToString("C2") ?? "Pending")</strong>
+                    </div>
+                    <div>
+                        <div style="font-size:11px;color:#64748b;">EXTERNAL SYNC</div>
+                        <strong>@(_selectedOrder.ExternalTaskId is not null ? $"{_selectedOrder.ExternalProvider}: {_selectedOrder.ExternalTaskId}" : "Not synced")</strong>
+                    </div>
+                </div>
+
+                @if (_selectedOrder.Lines.Count > 0)
+                {
+                    <div class="table-wrap" style="margin-bottom:16px;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>SKU</th>
+                                    <th>Description</th>
+                                    <th>Qty</th>
+                                    <th>Unit Price</th>
+                                    <th>Line Total</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var line in _selectedOrder.Lines)
+                                {
+                                    <tr>
+                                        <td><code>@line.SkuCode</code></td>
+                                        <td>@line.Description</td>
+                                        <td>@line.Quantity</td>
+                                        <td>@line.UnitPrice.ToString("C2")</td>
+                                        <td><strong>@line.LineTotal.ToString("C2")</strong></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                <div style="border-top:1px solid #e2e8f0;padding-top:14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+                    @if (_selectedOrder.Status == "Draft")
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="SubmitSelectedAsync">
+                            Submit for Approval
+                        </button>
+                    }
+
+                    @if (_selectedOrder.Status == "PendingApproval" && Session.CanApproveOrders)
+                    {
+                        <button class="btn btn-success btn-sm" @onclick="ApproveSelectedAsync">
+                            Approve (ACID + Sync)
+                        </button>
+
+                        <input class="input" style="max-width:220px;" placeholder="Rejection reason..." @bind="_actionReason" />
+                        <button class="btn btn-danger btn-sm" @onclick="RejectSelectedAsync">
+                            Reject
+                        </button>
+                    }
+
+                    @if (_selectedOrder.Status == "Approved" && Session.CanApproveOrders)
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="StartSelectedAsync">
+                            Start Execution
+                        </button>
+                    }
+
+                    @if (_selectedOrder.Status is "Approved" or "InProgress" && Session.CanApproveOrders)
+                    {
+                        <input class="input" style="width:140px;" type="number" step="0.01" @bind="_actualSettlement" />
+                        <button class="btn btn-success btn-sm" @onclick="CompleteSelectedAsync">
+                            Complete &amp; Settle
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (_showCreateModal)
+    {
+        <div class="modal-backdrop">
+            <div class="modal-panel">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                    <h2 style="margin:0;">Create Operational Order</h2>
+                    <button class="btn btn-secondary btn-sm" @onclick="() => _showCreateModal = false">Close</button>
+                </div>
+
+                <div class="form-group">
+                    <label>Title</label>
+                    <input class="input" @bind="_newTitle" placeholder="e.g. Regional Fiber Redundancy Upgrade" />
+                </div>
+
+                <div class="form-group">
+                    <label>Description</label>
+                    <textarea class="input" rows="3" @bind="_newDescription"></textarea>
+                </div>
+
+                <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px;">
+                    <div class="form-group">
+                        <label>Department</label>
+                        <select class="select" @bind="_newDeptId">
+                            @foreach (var d in _departments)
+                            {
+                                <option value="@d.Id">@d.Code — @d.Name (Avail: @d.AvailableBudget.ToString("C0"))</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Category</label>
+                        <select class="select" @bind="_newCategory">
+                            @foreach (var c in Enum.GetValues<OrderCategory>())
+                            {
+                                <option value="@c">@c</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Priority</label>
+                        <select class="select" @bind="_newPriority">
+                            @foreach (var p in Enum.GetValues<OrderPriority>())
+                            {
+                                <option value="@p">@p</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Due Date (UTC)</label>
+                        <input class="input" type="date" @bind="_newDueDate" />
+                    </div>
+                </div>
+
+                <div style="margin:12px 0;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                        <strong>Line Items (Total: @_newLines.Sum(l => l.Quantity * l.UnitPrice).ToString("C2"))</strong>
+                        <button class="btn btn-secondary btn-sm" @onclick="AddDraftLine">+ Add Line</button>
+                    </div>
+                    @for (var i = 0; i < _newLines.Count; i++)
+                    {
+                        var line = _newLines[i];
+                        var idx = i;
+                        <div style="display:grid;grid-template-columns:110px 1fr 75px 110px 60px;gap:8px;margin-bottom:8px;">
+                            <input class="input" placeholder="SKU" @bind="line.SkuCode" />
+                            <input class="input" placeholder="Item description" @bind="line.Description" />
+                            <input class="input" type="number" step="1" @bind="line.Quantity" />
+                            <input class="input" type="number" step="0.01" @bind="line.UnitPrice" />
+                            <button class="btn btn-secondary btn-sm" @onclick="() => RemoveDraftLine(idx)">&times;</button>
+                        </div>
+                    }
+                </div>
+
+                <label style="display:flex;align-items:center;gap:8px;margin-bottom:16px;">
+                    <input type="checkbox" @bind="_submitImmediately" /> Submit immediately for approval
+                </label>
+
+                <div style="display:flex;justify-content:flex-end;gap:10px;">
+                    <button class="btn btn-secondary" @onclick="() => _showCreateModal = false">Cancel</button>
+                    <button class="btn btn-primary" @onclick="CreateOrderAsync">Create Order</button>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private readonly OrderFilterQuery _filter = new() { Page = 1, PageSize = 15, SortBy = "createdAt", SortDesc = true };
+    private PagedResult<OperationalOrderSummaryDto>? _pagedOrders;
+    private IReadOnlyList<DepartmentSummaryDto> _departments = [];
+    private OperationalOrderDetailDto? _selectedOrder;
+
+    private string _selectedDept = string.Empty;
+    private string _selectedStatus = string.Empty;
+    private string _selectedPriority = string.Empty;
+    private bool _onlyOverdue;
+    private string? _error;
+    private string? _success;
+
+    private string _actionReason = string.Empty;
+    private decimal _actualSettlement;
+
+    private bool _showCreateModal;
+    private string _newTitle = string.Empty;
+    private string _newDescription = string.Empty;
+    private Guid _newDeptId;
+    private OrderCategory _newCategory = OrderCategory.Infrastructure;
+    private OrderPriority _newPriority = OrderPriority.High;
+    private DateTime _newDueDate = DateTime.UtcNow.AddDays(14);
+    private bool _submitImmediately = true;
+    private List<EditableLine> _newLines = [new() { SkuCode = "OPS-001", Description = "Enterprise Deliverable", Quantity = 1, UnitPrice = 15000 }];
+
+    private sealed class EditableLine
+    {
+        public string SkuCode { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public decimal Quantity { get; set; } = 1;
+        public decimal UnitPrice { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        try
+        {
+            _departments = await Api.GetDepartmentsAsync();
+            if (_departments.Count > 0) _newDeptId = _departments[0].Id;
+            await LoadOrdersAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void SyncFilterInputs()
+    {
+        _filter.DepartmentId = Guid.TryParse(_selectedDept, out var d) ? d : null;
+        _filter.Status = Enum.TryParse<OrderStatus>(_selectedStatus, out var s) ? s : null;
+        _filter.Priority = Enum.TryParse<OrderPriority>(_selectedPriority, out var p) ? p : null;
+        _filter.OnlyOverdue = _onlyOverdue ? true : null;
+    }
+
+    private async Task ApplyFiltersAsync()
+    {
+        _filter.Page = 1;
+        await LoadOrdersAsync();
+    }
+
+    private async Task ResetFiltersAsync()
+    {
+        _filter.Search = null;
+        _selectedDept = string.Empty;
+        _selectedStatus = string.Empty;
+        _selectedPriority = string.Empty;
+        _onlyOverdue = false;
+        _filter.Page = 1;
+        await LoadOrdersAsync();
+    }
+
+    private async Task LoadOrdersAsync()
+    {
+        _error = null;
+        try
+        {
+            SyncFilterInputs();
+            _pagedOrders = await Api.GetOrdersAsync(_filter);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        _filter.Page = Math.Max(1, _filter.Page - 1);
+        await LoadOrdersAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        _filter.Page++;
+        await LoadOrdersAsync();
+    }
+
+    private async Task InspectOrderAsync(Guid id)
+    {
+        _error = null;
+        try
+        {
+            _selectedOrder = await Api.GetOrderByIdAsync(id);
+            _actualSettlement = _selectedOrder.EstimatedAmount;
+            _actionReason = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private Task SubmitSelectedAsync() =>
+        RunWorkflowAsync(() => Api.SubmitOrderAsync(_selectedOrder!.Id), "Order submitted for approval.");
+
+    private Task ApproveSelectedAsync() =>
+        RunWorkflowAsync(() => Api.ApproveOrderAsync(_selectedOrder!.Id), "Order approved, budget reserved, and webhooks dispatched.");
+
+    private Task RejectSelectedAsync()
+    {
+        var reason = string.IsNullOrWhiteSpace(_actionReason) ? "Budget realignment required." : _actionReason;
+        return RunWorkflowAsync(() => Api.RejectOrderAsync(_selectedOrder!.Id, reason), "Order rejected.");
+    }
+
+    private Task StartSelectedAsync() =>
+        RunWorkflowAsync(() => Api.StartOrderAsync(_selectedOrder!.Id), "Execution started.");
+
+    private Task CompleteSelectedAsync() =>
+        RunWorkflowAsync(() => Api.CompleteOrderAsync(_selectedOrder!.Id, _actualSettlement), "Order completed and actual expense settled.");
+
+    private async Task RunWorkflowAsync(Func<Task<OperationalOrderDetailDto>> action, string okMessage)
+    {
+        ClearMessages();
+        try
+        {
+            _selectedOrder = await action();
+            _actualSettlement = _selectedOrder.EstimatedAmount;
+            _success = okMessage;
+            await LoadOrdersAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void OpenCreateModal()
+    {
+        ClearMessages();
+        _newTitle = string.Empty;
+        _newDescription = string.Empty;
+        _newDueDate = DateTime.UtcNow.AddDays(14);
+        _newLines = [new() { SkuCode = "SRV-001", Description = "Operational Service Package", Quantity = 1, UnitPrice = 12500m }];
+        _showCreateModal = true;
+    }
+
+    private void AddDraftLine() => _newLines.Add(new EditableLine { SkuCode = $"SKU-{_newLines.Count + 1:D3}", Description = "Additional Item", Quantity = 1, UnitPrice = 1000m });
+    private void RemoveDraftLine(int idx) { if (_newLines.Count > 1) _newLines.RemoveAt(idx); }
+
+    private async Task CreateOrderAsync()
+    {
+        ClearMessages();
+        try
+        {
+            var lines = _newLines.Select(l => new OrderLineInputDto(l.SkuCode, l.Description, l.Quantity, l.UnitPrice)).ToList();
+            var request = new CreateOrderRequest(
+                _newTitle,
+                _newDescription,
+                _newDeptId,
+                _newCategory,
+                _newPriority,
+                DateTime.SpecifyKind(_newDueDate, DateTimeKind.Utc),
+                lines.Sum(l => l.Quantity * l.UnitPrice),
+                "USD",
+                lines,
+                _submitImmediately);
+
+            var created = await Api.CreateOrderAsync(request);
+            _showCreateModal = false;
+            _success = $"Created operational order {created.OrderNumber}.";
+            await LoadOrdersAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task ExportCsvAsync()
+    {
+        try
+        {
+            SyncFilterInputs();
+            var bytes = await Api.ExportOrdersCsvAsync(_filter);
+            await Downloads.DownloadBytesAsync($"opscore-orders-{DateTime.UtcNow:yyyyMMdd}.csv", "text/csv;charset=utf-8", bytes);
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task ExportJsonAsync()
+    {
+        if (_pagedOrders is null) return;
+        var json = JsonSerializer.Serialize(_pagedOrders.Items, new JsonSerializerOptions { WriteIndented = true });
+        await Downloads.DownloadBytesAsync($"opscore-orders-{DateTime.UtcNow:yyyyMMdd}.json", "application/json", Encoding.UTF8.GetBytes(json));
+    }
+
+    private void ClearMessages()
+    {
+        _error = null;
+        _success = null;
+    }
+}

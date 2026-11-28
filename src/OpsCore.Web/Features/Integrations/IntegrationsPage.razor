@@ -1,0 +1,258 @@
+@page "/integrations"
+@inject OpsCoreApiClient Api
+@inject AuthSessionState Session
+@inject NavigationManager Navigation
+
+@if (!Session.IsAuthenticated)
+{
+    <div class="card">Redirecting to sign-in...</div>
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>Monday.com &amp; Wrike Webhook Automation</h1>
+            <p class="page-subtitle">HMAC-SHA256 signed outbound connectors, built-in receiver simulator, payload inspector, and retry engine.</p>
+        </div>
+        <button class="btn btn-secondary" @onclick="LoadAllAsync">Refresh Logs</button>
+    </div>
+
+    <ProblemBanner ErrorMessage="@_error" SuccessMessage="@_success" OnDismiss="() => { _error = null; _success = null; }" />
+
+    <div class="grid-2">
+        <div class="card">
+            <div class="card-title">Configured Connectors</div>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Connector</th>
+                            <th>Provider</th>
+                            <th>Workspace</th>
+                            <th>Events</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var sub in _subscriptions)
+                        {
+                            <tr>
+                                <td>
+                                    <strong>@sub.Name</strong>
+                                    <div style="font-size:11px;color:#64748b;">@sub.TargetUrl</div>
+                                </td>
+                                <td><StatusBadge Value="@sub.Provider" /></td>
+                                <td><code>@sub.ExternalWorkspaceRef</code></td>
+                                <td>@string.Join(", ", sub.EventTypes)</td>
+                                <td>
+                                    <div style="display:flex;gap:6px;">
+                                        @if (Session.CanManageWebhooks)
+                                        {
+                                            <button class="btn btn-primary btn-sm" @onclick="() => TestWebhookAsync(sub.Id)">Test Ping</button>
+                                            <button class="btn btn-secondary btn-sm" @onclick="() => ToggleAsync(sub)">
+                                                @(sub.IsActive ? "Pause" : "Activate")
+                                            </button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        @if (Session.CanManageWebhooks)
+        {
+            <div class="card">
+                <div class="card-title">Register New Connector</div>
+                <div class="form-group">
+                    <label>Connector Name</label>
+                    <input class="input" @bind="_newName" placeholder="e.g. Wrike Security Board" />
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <div class="form-group">
+                        <label>Provider</label>
+                        <select class="select" @bind="_newProvider">
+                            <option value="@WebhookProvider.MondayCom">MondayCom</option>
+                            <option value="@WebhookProvider.Wrike">Wrike</option>
+                            <option value="@WebhookProvider.GenericWebhook">GenericWebhook</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Board / Folder Ref</label>
+                        <input class="input" @bind="_newWorkspace" />
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Target URL</label>
+                    <input class="input" @bind="_newUrl" />
+                </div>
+                <div class="form-group">
+                    <label>HMAC-SHA256 Signing Secret (min 12 chars)</label>
+                    <input class="input" @bind="_newSecret" />
+                </div>
+                <div class="form-group">
+                    <label>Subscribed Events (comma-separated)</label>
+                    <input class="input" @bind="_newEvents" />
+                </div>
+                <button class="btn btn-primary" @onclick="CreateSubscriptionAsync">Create Webhook Subscription</button>
+            </div>
+        }
+    </div>
+
+    <div class="card">
+        <div class="card-title">Recent Outbound Webhook Deliveries</div>
+        @if (_deliveries.Count == 0)
+        {
+            <div>No deliveries logged yet. Approve an order or click "Test Ping" on a Monday.com / Wrike connector.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Time (UTC)</th>
+                            <th>Connector</th>
+                            <th>Event</th>
+                            <th>Status</th>
+                            <th>HTTP</th>
+                            <th>Latency</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var log in _deliveries)
+                        {
+                            <tr>
+                                <td>@log.DispatchedAtUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td>@log.SubscriptionName <StatusBadge Value="@log.Provider" /></td>
+                                <td><code>@log.EventType</code></td>
+                                <td><StatusBadge Value="@log.Status" /></td>
+                                <td>@(log.HttpStatusCode?.ToString() ?? "ERR")</td>
+                                <td>@log.DurationMs ms</td>
+                                <td>
+                                    <div style="display:flex;gap:6px;">
+                                        <button class="btn btn-secondary btn-sm" @onclick="() => _inspectedLog = log">Payload</button>
+                                        @if (Session.CanManageWebhooks && log.Status != "Delivered")
+                                        {
+                                            <button class="btn btn-primary btn-sm" @onclick="() => RetryAsync(log.Id)">Retry</button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    @if (_inspectedLog is not null)
+    {
+        <div class="modal-backdrop">
+            <div class="modal-panel">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <h3 style="margin:0;">Delivery Payload &amp; HMAC Signature</h3>
+                    <button class="btn btn-secondary btn-sm" @onclick="() => _inspectedLog = null">Close</button>
+                </div>
+                <div style="margin-top:10px;font-size:12px;">
+                    <strong>X-OpsCore-Signature-256:</strong> <code>@_inspectedLog.SignatureHeader</code>
+                </div>
+                <pre class="code-block">@_inspectedLog.PayloadJson</pre>
+                <div style="margin-top:12px;font-size:12px;"><strong>Remote Response (@_inspectedLog.HttpStatusCode):</strong></div>
+                <pre class="code-block">@(_inspectedLog.ResponseBody ?? "(empty)")</pre>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private IReadOnlyList<WebhookSubscriptionDto> _subscriptions = [];
+    private IReadOnlyList<WebhookDeliveryLogDto> _deliveries = [];
+    private WebhookDeliveryLogDto? _inspectedLog;
+
+    private string _newName = "Monday.com Executive Escalations";
+    private WebhookProvider _newProvider = WebhookProvider.MondayCom;
+    private string _newWorkspace = "board-exec-2026";
+    private string _newUrl = "http://localhost:5100/api/v1/webhooks/simulator/monday";
+    private string _newSecret = "opscore-custom-hmac-secret-2026";
+    private string _newEvents = "order.approved,order.completed";
+
+    private string? _error;
+    private string? _success;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        _error = null;
+        try
+        {
+            _subscriptions = await Api.GetWebhookSubscriptionsAsync();
+            _deliveries = await Api.GetWebhookDeliveriesAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task CreateSubscriptionAsync()
+    {
+        _error = null;
+        _success = null;
+        try
+        {
+            var events = _newEvents.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            await Api.CreateWebhookSubscriptionAsync(new CreateWebhookSubscriptionRequest(
+                _newName, _newProvider, _newUrl, _newSecret, events, _newWorkspace, 3));
+            _success = $"Webhook connector '{_newName}' registered.";
+            await LoadAllAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task ToggleAsync(WebhookSubscriptionDto sub)
+    {
+        try
+        {
+            await Api.ToggleWebhookSubscriptionAsync(sub.Id, !sub.IsActive);
+            await LoadAllAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task TestWebhookAsync(Guid subscriptionId)
+    {
+        _error = null;
+        _success = null;
+        try
+        {
+            var log = await Api.TriggerTestWebhookAsync(subscriptionId);
+            _success = $"Test webhook dispatched: {log.Status} (HTTP {log.HttpStatusCode}, {log.DurationMs} ms).";
+            await LoadAllAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task RetryAsync(Guid deliveryId)
+    {
+        _error = null;
+        _success = null;
+        try
+        {
+            var log = await Api.RetryWebhookDeliveryAsync(deliveryId);
+            _success = $"Retry finished: {log.Status} (Attempt #{log.AttemptCount}).";
+            await LoadAllAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+}

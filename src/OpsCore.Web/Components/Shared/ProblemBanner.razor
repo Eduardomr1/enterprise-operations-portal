@@ -1,0 +1,21 @@
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="alert alert-error" role="alert">
+        <span>@ErrorMessage</span>
+        <button class="btn btn-secondary btn-sm" @onclick="OnDismiss">Dismiss</button>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(SuccessMessage))
+{
+    <div class="alert alert-success" role="status">
+        <span>@SuccessMessage</span>
+        <button class="btn btn-secondary btn-sm" @onclick="OnDismiss">Dismiss</button>
+    </div>
+}
+
+@code {
+    [Parameter] public string? ErrorMessage { get; set; }
+    [Parameter] public string? SuccessMessage { get; set; }
+    [Parameter] public EventCallback OnDismiss { get; set; }
+}

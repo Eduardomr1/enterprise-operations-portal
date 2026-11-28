@@ -1,0 +1,304 @@
+@page "/"
+@using System.Text
+@using System.Text.Json
+@inject OpsCoreApiClient Api
+@inject AuthSessionState Session
+@inject FileDownloadService Downloads
+@inject NavigationManager Navigation
+
+@if (!Session.IsAuthenticated)
+{
+    <div class="card">Redirecting to sign-in...</div>
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>Executive Operations &amp; Financial Dashboard</h1>
+            <p class="page-subtitle">Real-time KPIs powered by Dapper queries over SQL Server indexed views and ACID financial ledgers.</p>
+        </div>
+
+        <div class="toolbar" style="margin-bottom:0;">
+            <select class="select" @bind="_selectedYear" @bind:after="LoadDashboardAsync">
+                @foreach (var year in _availableYears)
+                {
+                    <option value="@year">FY @year</option>
+                }
+            </select>
+
+            <select class="select" @bind="_selectedDepartmentId" @bind:after="LoadDashboardAsync">
+                <option value="">All Departments</option>
+                @foreach (var dept in _departments)
+                {
+                    <option value="@dept.Id">@dept.Code — @dept.Name</option>
+                }
+            </select>
+
+            <button class="btn btn-secondary" disabled="@_isLoading" @onclick="LoadDashboardAsync">
+                @(_isLoading ? "Refreshing..." : "Refresh KPIs")
+            </button>
+
+            <button class="btn btn-primary" disabled="@(_dashboard is null)" @onclick="ExportExecutiveJsonAsync">
+                Export KPI Snapshot (JSON)
+            </button>
+        </div>
+    </div>
+
+    <ProblemBanner ErrorMessage="@_error" OnDismiss="() => _error = null" />
+
+    @if (_dashboard is null)
+    {
+        <div class="card">Loading executive metrics...</div>
+    }
+    else
+    {
+        <section class="kpi-grid">
+            <div class="card">
+                <div class="card-title">Annual Portfolio Budget</div>
+                <div class="kpi-value">@_dashboard.TotalAnnualBudget.ToString("C0")</div>
+                <div class="kpi-meta">Available: @_dashboard.TotalAvailableBudget.ToString("C0")</div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">Committed + Settled</div>
+                <div class="kpi-value">@((_dashboard.TotalReservedAmount + _dashboard.TotalSpentAmount).ToString("C0"))</div>
+                <div class="kpi-meta">@_dashboard.PortfolioUtilizationPercentage.ToString("F1")% utilization (Spent: @_dashboard.TotalSpentAmount.ToString("C0"))</div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">Operational Orders (FY @_dashboard.FiscalYear)</div>
+                <div class="kpi-value">@_dashboard.TotalOrders</div>
+                <div class="kpi-meta">Pending Approval: @_dashboard.PendingApprovalCount &bull; In Progress: @_dashboard.InProgressCount &bull; Done: @_dashboard.CompletedCount</div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">SLA Compliance</div>
+                <div class="kpi-value" style="color:@(_dashboard.OverdueSlaCount > 0 ? "var(--warning)" : "var(--success)")">
+                    @_dashboard.SlaCompliancePercentage.ToString("F1")%
+                </div>
+                <div class="kpi-meta">Overdue active orders: @_dashboard.OverdueSlaCount</div>
+            </div>
+        </section>
+
+        <section class="grid-2">
+            <div class="card">
+                <div class="card-title">Department Budget Envelopes (Spent vs. Reserved)</div>
+                @foreach (var dept in _dashboard.DepartmentUtilization)
+                {
+                    var spentPct = dept.AnnualBudget <= 0 ? 0 : Math.Min(100m, dept.SpentAmount / dept.AnnualBudget * 100m);
+                    var reservedPct = dept.AnnualBudget <= 0 ? 0 : Math.Min(100m - spentPct, dept.ReservedAmount / dept.AnnualBudget * 100m);
+                    <div style="margin-bottom:14px;">
+                        <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
+                            <strong>@dept.Code — @dept.Name</strong>
+                            <span>@dept.UtilizationPercentage.ToString("F1")% of @dept.AnnualBudget.ToString("C0")</span>
+                        </div>
+                        <div class="progress-track">
+                            <div class="progress-spent" style="width:@spentPct.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)%" title="Spent: @dept.SpentAmount.ToString("C0")"></div>
+                            <div class="progress-reserved" style="width:@reservedPct.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)%" title="Reserved: @dept.ReservedAmount.ToString("C0")"></div>
+                        </div>
+                        <div style="display:flex;justify-content:space-between;font-size:11px;color:#64748b;margin-top:3px;">
+                            <span>Spent: @dept.SpentAmount.ToString("C0") &bull; Reserved: @dept.ReservedAmount.ToString("C0")</span>
+                            <span>Available: @dept.AvailableBudget.ToString("C0")</span>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <div class="card">
+                <div class="card-title">Monthly Commitments vs. Settled Expenses (FY @_dashboard.FiscalYear)</div>
+                @{
+                    var maxVal = _dashboard.MonthlyCashflow
+                        .SelectMany(m => new[] { m.CommittedAmount, m.ExpenseAmount })
+                        .DefaultIfEmpty(1m)
+                        .Max();
+                    if (maxVal <= 0m) { maxVal = 1m; }
+                }
+                <svg viewBox="0 0 600 190" style="width:100%;height:190px;display:block;" role="img" aria-label="Monthly Commitments vs Expenses">
+                    @for (var i = 0; i < _dashboard.MonthlyCashflow.Count; i++)
+                    {
+                        var pt = _dashboard.MonthlyCashflow[i];
+                        var x = 18 + (i * 48);
+                        var commitHeight = (double)(pt.CommittedAmount / maxVal) * 155.0;
+                        var expenseHeight = (double)(pt.ExpenseAmount / maxVal) * 155.0;
+                        <rect x="@x" y="@(185 - commitHeight)" width="14" height="@Math.Max(2, commitHeight)" rx="3" fill="#f59e0b" />
+                        <rect x="@(x + 16)" y="@(185 - expenseHeight)" width="14" height="@Math.Max(2, expenseHeight)" rx="3" fill="#2563eb" />
+                    }
+                    <line x1="12" y1="185" x2="590" y2="185" stroke="#cbd5e1" stroke-width="1" />
+                </svg>
+                <div style="display:grid;grid-template-columns:repeat(12,1fr);text-align:center;font-size:10px;color:#64748b;margin-top:4px;">
+                    @foreach (var pt in _dashboard.MonthlyCashflow)
+                    {
+                        <span>@pt.MonthLabel</span>
+                    }
+                </div>
+                <div style="display:flex;gap:16px;font-size:12px;color:#475569;margin-top:6px;">
+                    <span><span style="display:inline-block;width:10px;height:10px;background:#f59e0b;border-radius:2px;margin-right:5px;"></span>Commitments</span>
+                    <span><span style="display:inline-block;width:10px;height:10px;background:#2563eb;border-radius:2px;margin-right:5px;"></span>Settled Expenses</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="grid-2">
+            <div class="card">
+                <div class="card-title">Order Lifecycle Distribution</div>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Status</th>
+                                <th>Orders</th>
+                                <th>Estimated Volume</th>
+                                <th>Settled Volume</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var s in _dashboard.StatusBreakdown)
+                            {
+                                <tr>
+                                    <td><StatusBadge Value="@s.Status" /></td>
+                                    <td>@s.OrderCount</td>
+                                    <td>@s.EstimatedVolume.ToString("C2")</td>
+                                    <td>@s.ActualVolume.ToString("C2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">External Automation Health (Monday.com &amp; Wrike)</div>
+                <div class="kpi-grid" style="grid-template-columns:repeat(2,1fr);margin-bottom:0;">
+                    <div>
+                        <div style="font-size:12px;color:#64748b;">Active Connectors</div>
+                        <div style="font-size:24px;font-weight:700;">@_dashboard.WebhookHealth.ActiveSubscriptions</div>
+                    </div>
+                    <div>
+                        <div style="font-size:12px;color:#64748b;">Avg Delivery Latency</div>
+                        <div style="font-size:24px;font-weight:700;">@_dashboard.WebhookHealth.AverageLatencyMs ms</div>
+                    </div>
+                    <div>
+                        <div style="font-size:12px;color:#64748b;">Delivered Events</div>
+                        <div style="font-size:24px;font-weight:700;color:var(--success);">@_dashboard.WebhookHealth.DeliveredCount</div>
+                    </div>
+                    <div>
+                        <div style="font-size:12px;color:#64748b;">Failed / Dead-Letter</div>
+                        <div style="font-size:24px;font-weight:700;color:@(_dashboard.WebhookHealth.FailedOrDeadLetterCount > 0 ? "var(--danger)" : "var(--text-primary)")">
+                            @_dashboard.WebhookHealth.FailedOrDeadLetterCount
+                        </div>
+                    </div>
+                </div>
+                <div style="margin-top:14px;">
+                    <a class="btn btn-secondary btn-sm" href="integrations">Inspect Webhook Logs &amp; Simulators &rarr;</a>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <div class="card-title" style="margin:0;">Highest-Value Operational Orders</div>
+                <a class="btn btn-secondary btn-sm" href="orders">Manage All Orders &rarr;</a>
+            </div>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Order #</th>
+                            <th>Title</th>
+                            <th>Department</th>
+                            <th>Priority</th>
+                            <th>Status</th>
+                            <th>Estimated</th>
+                            <th>External Sync</th>
+                            <th>Due Date</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var o in _dashboard.RecentHighValueOrders)
+                        {
+                            <tr>
+                                <td><strong>@o.OrderNumber</strong></td>
+                                <td>@o.Title</td>
+                                <td>@o.DepartmentCode</td>
+                                <td><StatusBadge Value="@o.Priority" /></td>
+                                <td>
+                                    <StatusBadge Value="@o.Status" />
+                                    @if (o.IsOverdue)
+                                    {
+                                        <StatusBadge Value="Overdue" />
+                                    }
+                                </td>
+                                <td>@o.EstimatedAmount.ToString("C2")</td>
+                                <td>@(o.ExternalTaskId is not null ? $"{o.ExternalProvider}: {o.ExternalTaskId}" : "—")</td>
+                                <td>@o.DueDateUtc.ToString("yyyy-MM-dd")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+}
+
+@code {
+    private ExecutiveDashboardDto? _dashboard;
+    private IReadOnlyList<DepartmentSummaryDto> _departments = [];
+    private readonly int[] _availableYears = [DateTime.UtcNow.Year - 1, DateTime.UtcNow.Year, DateTime.UtcNow.Year + 1];
+    private int _selectedYear = DateTime.UtcNow.Year;
+    private string _selectedDepartmentId = string.Empty;
+    private bool _isLoading;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        await LoadDepartmentsAndDashboardAsync();
+    }
+
+    private async Task LoadDepartmentsAndDashboardAsync()
+    {
+        try
+        {
+            _departments = await Api.GetDepartmentsAsync();
+            await LoadDashboardAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        _error = null;
+        _isLoading = true;
+        try
+        {
+            Guid? deptId = Guid.TryParse(_selectedDepartmentId, out var parsed) ? parsed : null;
+            _dashboard = await Api.GetExecutiveDashboardAsync(_selectedYear, deptId);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task ExportExecutiveJsonAsync()
+    {
+        if (_dashboard is null) return;
+        var json = JsonSerializer.Serialize(_dashboard, new JsonSerializerOptions { WriteIndented = true });
+        await Downloads.DownloadBytesAsync(
+            $"opscore-executive-dashboard-fy{_dashboard.FiscalYear}.json",
+            "application/json",
+            Encoding.UTF8.GetBytes(json));
+    }
+}
