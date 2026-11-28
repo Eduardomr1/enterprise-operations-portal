@@ -40,7 +40,7 @@ public sealed class OrdersController(IOperationalOrderService orderService) : Co
         CancellationToken cancellationToken)
     {
         var userId = User.GetRequiredUserId();
-        var created = await orderService.CreateAsync(request, userId, cancellationToken);
+        var created = await orderService.CreateAsync(request, userId, User.GetDisplayName(), User.GetEmail(), cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
 
@@ -70,7 +70,7 @@ public sealed class OrdersController(IOperationalOrderService orderService) : Co
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<OperationalOrderDetailDto>> Approve(Guid id, CancellationToken cancellationToken)
     {
-        var result = await orderService.ApproveAsync(id, User.GetRequiredUserId(), User.GetDisplayName(), cancellationToken);
+        var result = await orderService.ApproveAsync(id, User.GetRequiredUserId(), User.GetDisplayName(), User.GetEmail(), cancellationToken);
         return Ok(result);
     }
 
@@ -82,7 +82,7 @@ public sealed class OrdersController(IOperationalOrderService orderService) : Co
         [FromBody] RejectOrderRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await orderService.RejectAsync(id, request, User.GetDisplayName(), cancellationToken);
+        var result = await orderService.RejectAsync(id, request, User.GetDisplayName(), User.GetEmail(), cancellationToken);
         return Ok(result);
     }
 
@@ -103,7 +103,7 @@ public sealed class OrdersController(IOperationalOrderService orderService) : Co
         [FromBody] CompleteOrderRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await orderService.CompleteAsync(id, request, User.GetDisplayName(), cancellationToken);
+        var result = await orderService.CompleteAsync(id, request, User.GetDisplayName(), User.GetEmail(), cancellationToken);
         return Ok(result);
     }
 
@@ -115,7 +115,7 @@ public sealed class OrdersController(IOperationalOrderService orderService) : Co
         [FromBody] CancelOrderRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await orderService.CancelAsync(id, request, User.GetDisplayName(), cancellationToken);
+        var result = await orderService.CancelAsync(id, request, User.GetDisplayName(), User.GetEmail(), cancellationToken);
         return Ok(result);
     }
 

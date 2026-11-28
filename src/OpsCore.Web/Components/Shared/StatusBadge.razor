@@ -5,11 +5,11 @@
 
     private string ResolveCssClass() => Value switch
     {
-        "Completed" or "Delivered" or "BudgetAllocation" => "badge-green",
-        "Approved" or "InProgress" or "Commitment" or "MondayCom" => "badge-blue",
-        "PendingApproval" or "High" or "Adjustment" or "Wrike" => "badge-amber",
+        "Completed" or "Delivered" or "BudgetAllocation" or "Finance" => "badge-green",
+        "Approved" or "InProgress" or "Commitment" or "MondayCom" or "Orders" => "badge-blue",
+        "PendingApproval" or "High" or "Adjustment" or "Wrike" or "Auth" => "badge-amber",
         "Critical" or "Rejected" or "Failed" or "DeadLetter" or "Overdue" => "badge-red",
-        "Expense" or "Reversal" => "badge-purple",
+        "Expense" or "Reversal" or "Integrations" => "badge-purple",
         _ => "badge-slate"
     };
 }

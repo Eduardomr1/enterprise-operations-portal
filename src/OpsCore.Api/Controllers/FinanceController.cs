@@ -28,7 +28,7 @@ public sealed class FinanceController(IFinanceService financeService) : Controll
         [FromBody] AllocateBudgetRequest request,
         CancellationToken cancellationToken)
     {
-        var updated = await financeService.AllocateBudgetAsync(request, User.GetDisplayName(), cancellationToken);
+        var updated = await financeService.AllocateBudgetAsync(request, User.GetDisplayName(), User.GetEmail(), cancellationToken);
         return Ok(updated);
     }
 

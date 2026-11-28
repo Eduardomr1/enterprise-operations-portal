@@ -1,0 +1,274 @@
+@page "/audit"
+@using System.Text.Json
+@inject OpsCoreApiClient Api
+@inject AuthSessionState Session
+@inject FileDownloadService Downloads
+@inject NavigationManager Navigation
+
+@if (!Session.IsAuthenticated)
+{
+    <div class="card">Redirecting to sign-in...</div>
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>Immutable Audit Trail &amp; Compliance Feed</h1>
+            <p class="page-subtitle">Append-only governance log capturing order transitions, ACID budget postings, authentication security events, and integration activity.</p>
+        </div>
+        <div class="toolbar" style="margin-bottom:0;">
+            <button class="btn btn-secondary" @onclick="LoadAuditEventsAsync">Refresh</button>
+            <button class="btn btn-primary" @onclick="ExportCsvAsync">Export Audit CSV</button>
+        </div>
+    </div>
+
+    <ProblemBanner ErrorMessage="@_error" SuccessMessage="@_success" OnDismiss="ClearMessages" />
+
+    <div class="card" style="margin-bottom:18px;">
+        <div class="toolbar" style="margin-bottom:0;">
+            <input class="input" style="min-width:220px;" placeholder="Search actor, entity, summary..." @bind="_filter.Search" />
+
+            <select class="select" @bind="_selectedCategory">
+                <option value="">All Categories</option>
+                @foreach (var category in Enum.GetValues<AuditCategory>())
+                {
+                    <option value="@category">@category</option>
+                }
+            </select>
+
+            <input class="input" style="min-width:200px;" placeholder="Action (e.g. Order.Approved)" @bind="_filter.Action" />
+
+            <input class="input" type="date" title="From Date (UTC)" @bind="_fromDate" />
+            <input class="input" type="date" title="To Date (UTC)" @bind="_toDate" />
+
+            <button class="btn btn-primary btn-sm" @onclick="ApplyFiltersAsync">Apply Filters</button>
+            <button class="btn btn-secondary btn-sm" @onclick="ResetFiltersAsync">Reset</button>
+        </div>
+    </div>
+
+    <div class="card">
+        @if (_pagedEvents is null)
+        {
+            <div>Loading compliance audit trail...</div>
+        }
+        else if (_pagedEvents.Items.Count == 0)
+        {
+            <div>No audit events matched your current filters.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Occurred (UTC)</th>
+                            <th>Category</th>
+                            <th>Action</th>
+                            <th>Entity</th>
+                            <th>Actor</th>
+                            <th>Summary</th>
+                            <th>Metadata</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in _pagedEvents.Items)
+                        {
+                            <tr>
+                                <td style="white-space:nowrap;">@item.OccurredAtUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td><StatusBadge Value="@item.Category" /></td>
+                                <td><code>@item.Action</code></td>
+                                <td>
+                                    <div><strong>@item.EntityType</strong></div>
+                                    <div style="font-size:11px;color:#64748b;"><code>@ShortEntityId(item.EntityId)</code></div>
+                                </td>
+                                <td>
+                                    <div><strong>@item.ActorName</strong></div>
+                                    <div style="font-size:11px;color:#64748b;">@item.ActorEmail</div>
+                                </td>
+                                <td>@item.Summary</td>
+                                <td>
+                                    <button class="btn btn-secondary btn-sm" @onclick="() => _inspectedEvent = item">Inspect JSON</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:13px;color:#475569;">
+                <span>Showing @_pagedEvents.Items.Count of @_pagedEvents.TotalCount events (Page @_pagedEvents.Page of @Math.Max(1, _pagedEvents.TotalPages))</span>
+                <div style="display:flex;gap:8px;">
+                    <button class="btn btn-secondary btn-sm" disabled="@(!_pagedEvents.HasPreviousPage)" @onclick="PreviousPageAsync">Previous</button>
+                    <button class="btn btn-secondary btn-sm" disabled="@(!_pagedEvents.HasNextPage)" @onclick="NextPageAsync">Next</button>
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (_inspectedEvent is not null)
+    {
+        <div class="modal-backdrop">
+            <div class="modal-panel">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+                    <div>
+                        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                            <StatusBadge Value="@_inspectedEvent.Category" />
+                            <code>@_inspectedEvent.Action</code>
+                        </div>
+                        <h3 style="margin:0;">Audit Event Metadata Inspector</h3>
+                        <div style="font-size:12px;color:#64748b;margin-top:4px;">
+                            Event ID: <code>@_inspectedEvent.Id</code> &bull; @_inspectedEvent.OccurredAtUtc.ToString("O")
+                        </div>
+                    </div>
+                    <button class="btn btn-secondary btn-sm" @onclick="() => _inspectedEvent = null">Close</button>
+                </div>
+
+                <p style="margin:14px 0;color:#334155;">@_inspectedEvent.Summary</p>
+
+                <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px;">
+                    <div>
+                        <div style="font-size:11px;color:#64748b;">ENTITY</div>
+                        <strong>@_inspectedEvent.EntityType</strong>
+                        <div style="font-size:11px;color:#475569;"><code>@_inspectedEvent.EntityId</code></div>
+                    </div>
+                    <div>
+                        <div style="font-size:11px;color:#64748b;">ACTOR</div>
+                        <strong>@_inspectedEvent.ActorName</strong>
+                        <div style="font-size:11px;color:#475569;">@_inspectedEvent.ActorEmail</div>
+                    </div>
+                    <div>
+                        <div style="font-size:11px;color:#64748b;">IMMUTABILITY</div>
+                        <strong>Append-Only Record</strong>
+                        <div style="font-size:11px;color:#475569;">Compliance Verified</div>
+                    </div>
+                </div>
+
+                <div style="font-size:12px;font-weight:600;color:#475569;">Structured Metadata Payload (JSON)</div>
+                <pre class="code-block">@FormatMetadataJson(_inspectedEvent.MetadataJson)</pre>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private static readonly JsonSerializerOptions PrettyJsonOptions = new() { WriteIndented = true };
+
+    private readonly AuditFilterQuery _filter = new() { Page = 1, PageSize = 20 };
+    private PagedResult<AuditEventDto>? _pagedEvents;
+    private AuditEventDto? _inspectedEvent;
+
+    private string _selectedCategory = string.Empty;
+    private DateTime? _fromDate;
+    private DateTime? _toDate;
+    private string? _error;
+    private string? _success;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        await LoadAuditEventsAsync();
+    }
+
+    private void SyncFilterInputs()
+    {
+        _filter.Category = Enum.TryParse<AuditCategory>(_selectedCategory, out var category) ? category : null;
+        _filter.FromUtc = _fromDate.HasValue
+            ? DateTime.SpecifyKind(_fromDate.Value.Date, DateTimeKind.Utc)
+            : null;
+        _filter.ToUtc = _toDate.HasValue
+            ? DateTime.SpecifyKind(_toDate.Value.Date.AddDays(1).AddTicks(-1), DateTimeKind.Utc)
+            : null;
+    }
+
+    private async Task ApplyFiltersAsync()
+    {
+        _filter.Page = 1;
+        await LoadAuditEventsAsync();
+    }
+
+    private async Task ResetFiltersAsync()
+    {
+        _filter.Search = null;
+        _filter.Action = null;
+        _filter.EntityType = null;
+        _selectedCategory = string.Empty;
+        _fromDate = null;
+        _toDate = null;
+        _filter.Page = 1;
+        await LoadAuditEventsAsync();
+    }
+
+    private async Task LoadAuditEventsAsync()
+    {
+        _error = null;
+        try
+        {
+            SyncFilterInputs();
+            _pagedEvents = await Api.GetAuditEventsAsync(_filter);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        _filter.Page = Math.Max(1, _filter.Page - 1);
+        await LoadAuditEventsAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        _filter.Page++;
+        await LoadAuditEventsAsync();
+    }
+
+    private async Task ExportCsvAsync()
+    {
+        ClearMessages();
+        try
+        {
+            SyncFilterInputs();
+            var bytes = await Api.ExportAuditCsvAsync(_filter);
+            await Downloads.DownloadBytesAsync($"opscore-audit-trail-{DateTime.UtcNow:yyyyMMdd-HHmm}.csv", "text/csv;charset=utf-8", bytes);
+            _success = "Compliance audit trail CSV exported successfully.";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private static string ShortEntityId(string entityId) =>
+        entityId.Length > 14 ? $"{entityId[..8]}...{entityId[^4..]}" : entityId;
+
+    private static string FormatMetadataJson(string rawJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return "{}";
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(rawJson);
+            return JsonSerializer.Serialize(doc.RootElement, PrettyJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return rawJson;
+        }
+    }
+
+    private void ClearMessages()
+    {
+        _error = null;
+        _success = null;
+    }
+}

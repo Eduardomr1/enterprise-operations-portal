@@ -142,6 +142,18 @@ public sealed class OpsCoreApiClient(HttpClient httpClient, AuthSessionState ses
     public Task<WebhookDeliveryLogDto> RetryWebhookDeliveryAsync(Guid deliveryId, CancellationToken ct = default) =>
         PostJsonAsync<WebhookDeliveryLogDto>($"api/v1/webhooks/deliveries/{deliveryId}/retry", new { }, ct);
 
+    public Task<PagedResult<AuditEventDto>> GetAuditEventsAsync(AuditFilterQuery query, CancellationToken ct = default)
+    {
+        var qs = BuildAuditQuery(query, includePaging: true);
+        return GetJsonAsync<PagedResult<AuditEventDto>>($"api/v1/audit{qs}", ct);
+    }
+
+    public Task<byte[]> ExportAuditCsvAsync(AuditFilterQuery query, CancellationToken ct = default)
+    {
+        var qs = BuildAuditQuery(query, includePaging: false);
+        return GetBytesAsync($"api/v1/audit/export/csv{qs}", ct);
+    }
+
     private async Task<T> GetJsonAsync<T>(string uri, CancellationToken ct)
     {
         using var response = await SendAuthorizedAsync(HttpMethod.Get, uri, null, ct);
@@ -296,6 +308,17 @@ public sealed class OpsCoreApiClient(HttpClient httpClient, AuthSessionState ses
             ("onlyOverdue", q.OnlyOverdue == true ? "true" : null),
             ("sortBy", q.SortBy),
             ("sortDesc", q.SortDesc ? "true" : "false"),
+            ("page", includePaging ? q.Page.ToString() : null),
+            ("pageSize", includePaging ? q.PageSize.ToString() : null));
+
+    private static string BuildAuditQuery(AuditFilterQuery q, bool includePaging) =>
+        BuildQuery(
+            ("category", q.Category?.ToString()),
+            ("action", q.Action),
+            ("entityType", q.EntityType),
+            ("search", q.Search),
+            ("fromUtc", q.FromUtc?.ToString("O", System.Globalization.CultureInfo.InvariantCulture)),
+            ("toUtc", q.ToUtc?.ToString("O", System.Globalization.CultureInfo.InvariantCulture)),
             ("page", includePaging ? q.Page.ToString() : null),
             ("pageSize", includePaging ? q.PageSize.ToString() : null));
 

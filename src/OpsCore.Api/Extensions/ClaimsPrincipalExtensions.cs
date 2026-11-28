@@ -22,4 +22,9 @@ public static class ClaimsPrincipalExtensions
         principal.FindFirstValue(ClaimTypes.Name)
         ?? principal.FindFirstValue(ClaimTypes.Email)
         ?? "Authenticated User";
+
+    public static string GetEmail(this ClaimsPrincipal principal) =>
+        principal.FindFirstValue(ClaimTypes.Email)
+        ?? principal.FindFirstValue("email")
+        ?? "system@opscore.local";
 }

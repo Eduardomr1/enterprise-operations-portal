@@ -20,7 +20,7 @@ The solution enforces **Clean Architecture** with strict inward dependency flow 
 ```mermaid
 flowchart LR
     subgraph Client["Presentation Tier"]
-        WEB["OpsCore.Web<br/>Blazor Interactive Server<br/>(Features: Dashboard, Orders, Finance, Integrations)"]
+        WEB["OpsCore.Web<br/>Blazor Interactive Server<br/>(Features: Dashboard, Orders, Finance, Integrations, Audit)"]
     end
 
     subgraph ApiTier["API Tier"]
@@ -91,7 +91,8 @@ sequenceDiagram
 | **JWT + Refresh Token Rotation** | HS256 JWT access tokens with role policies (`Admin`, `OperationsManager`, `FinancialAnalyst`, `Operator`), SHA-256 hashed rotating refresh tokens, and **reuse-attack detection** that revokes the entire token family immediately on replay. |
 | **RFC 7807 ProblemDetails** | Native .NET 9 `IExceptionHandler` (`GlobalExceptionHandler`) + `FluentValidationActionFilter` returning standardized `application/problem+json` responses with `traceId` and semantic `errorCode`. |
 | **Monday.com & Wrike Automation** | Outbound connectors construct provider-authentic payloads (Monday.com GraphQL `create_item` mutations and Wrike v4 task payloads), sign them with `HMAC-SHA256`, record delivery latency/status, and include a built-in local simulator receiver for zero-credential end-to-end verification. |
-| **Reactive Blazor Portal** | Modular feature folders (`Auth`, `Dashboard`, `Orders`, `Finance`, `Integrations`), dynamic multi-criteria filtering, inline SVG cashflow & budget visualizations, and RFC 4180 UTF-8 CSV & JSON report downloads. |
+| **Immutable Audit & Compliance Trail** | Strictly append-only `AuditEvent` records (`erp.AuditEvents`) capture order lifecycle transitions, ACID budget allocations, logins, and refresh token replay attacks with structured JSON metadata, indexed chronological queries, and RFC 4180 CSV compliance exports. |
+| **Reactive Blazor Portal** | Modular feature folders (`Auth`, `Dashboard`, `Orders`, `Finance`, `Integrations`, `Audit`), dynamic multi-criteria filtering, inline SVG cashflow & budget visualizations, JSON metadata inspection, and RFC 4180 UTF-8 CSV & JSON report downloads. |
 
 ---
 
@@ -216,6 +217,12 @@ All demo personas share password **`OpsAdmin2026!`**:
 | `GET` | `/api/v1/webhooks/deliveries` | Authenticated | Inspect outbound payload, HMAC header, HTTP status & latency |
 | `POST` | `/api/v1/webhooks/deliveries/{id}/retry` | `CanManageWebhooks` | Manually retry a failed/dead-letter delivery |
 | `POST` | `/api/v1/webhooks/simulator/{provider}` | Public (HMAC) | Built-in Monday.com & Wrike receiver verifying `X-OpsCore-Signature-256` |
+
+### Immutable Audit Trail & Compliance Feed (`/api/v1/audit`)
+| Method | Route | Policy | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/audit` | Authenticated | Paginated immutable compliance activity feed filtered by `category`, `action`, `entityType`, `search`, `fromUtc`, and `toUtc` |
+| `GET` | `/api/v1/audit/export/csv` | Authenticated | Export filtered immutable audit events (including structured JSON metadata) as RFC 4180 UTF-8 CSV |
 
 ---
 
