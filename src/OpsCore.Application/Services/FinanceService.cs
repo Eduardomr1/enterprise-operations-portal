@@ -10,7 +10,7 @@ namespace OpsCore.Application.Services;
 public interface IFinanceService
 {
     Task<IReadOnlyList<DepartmentSummaryDto>> GetDepartmentsAsync(CancellationToken cancellationToken = default);
-    Task<DepartmentSummaryDto> AllocateBudgetAsync(AllocateBudgetRequest request, string postedBy, CancellationToken cancellationToken = default);
+    Task<DepartmentSummaryDto> AllocateBudgetAsync(AllocateBudgetRequest request, string postedBy, string? actorEmail = null, CancellationToken cancellationToken = default);
     Task<PagedResult<FinancialLedgerEntryDto>> GetLedgerAsync(LedgerFilterQuery query, CancellationToken cancellationToken = default);
     Task<byte[]> ExportLedgerCsvAsync(LedgerFilterQuery query, CancellationToken cancellationToken = default);
 }
@@ -19,6 +19,7 @@ public sealed class FinanceService(
     IDepartmentRepository departmentRepository,
     IFinancialLedgerRepository ledgerRepository,
     IReportExporter reportExporter,
+    IAuditService auditService,
     IUnitOfWork unitOfWork) : IFinanceService
 {
     public async Task<IReadOnlyList<DepartmentSummaryDto>> GetDepartmentsAsync(CancellationToken cancellationToken = default)
@@ -27,7 +28,7 @@ public sealed class FinanceService(
         return departments.Select(MapDepartment).ToList();
     }
 
-    public async Task<DepartmentSummaryDto> AllocateBudgetAsync(AllocateBudgetRequest request, string postedBy, CancellationToken cancellationToken = default)
+    public async Task<DepartmentSummaryDto> AllocateBudgetAsync(AllocateBudgetRequest request, string postedBy, string? actorEmail = null, CancellationToken cancellationToken = default)
     {
         return await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -46,6 +47,26 @@ public sealed class FinanceService(
                 postedBy);
 
             await ledgerRepository.AddAsync(entry, ct);
+            await auditService.RecordAsync(
+                AuditCategory.Finance,
+                "Finance.BudgetAllocated",
+                nameof(Department),
+                department.Id.ToString(),
+                postedBy,
+                actorEmail,
+                FormattableString.Invariant($"Allocated {request.Amount:F2} USD supplemental budget to {department.Code} ({request.ReferenceCode})."),
+                new
+                {
+                    DepartmentCode = department.Code,
+                    DepartmentName = department.Name,
+                    AllocatedAmount = request.Amount,
+                    request.ReferenceCode,
+                    request.Description,
+                    AnnualBudgetAfter = department.AnnualBudget,
+                    AvailableBudgetAfter = department.AvailableBudget,
+                    LedgerEntryNumber = entry.EntryNumber
+                },
+                ct);
             await unitOfWork.SaveChangesAsync(ct);
 
             return MapDepartment(department);

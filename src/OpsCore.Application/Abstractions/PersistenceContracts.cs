@@ -56,3 +56,10 @@ public interface IWebhookRepository
     Task<WebhookDeliveryLog?> GetDeliveryLogByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<WebhookDeliveryLog>> GetRecentDeliveryLogsAsync(Guid? subscriptionId = null, int limit = 50, CancellationToken cancellationToken = default);
 }
+
+public interface IAuditRepository
+{
+    Task<PagedResult<AuditEvent>> GetPagedAsync(AuditFilterQuery query, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AuditEvent>> GetForExportAsync(AuditFilterQuery query, CancellationToken cancellationToken = default);
+    Task AddAsync(AuditEvent auditEvent, CancellationToken cancellationToken = default);
+}

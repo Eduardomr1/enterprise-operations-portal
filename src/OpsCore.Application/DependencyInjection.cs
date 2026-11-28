@@ -14,6 +14,7 @@ public static class DependencyInjection
         services.AddScoped<IOperationalOrderService, OperationalOrderService>();
         services.AddScoped<IFinanceService, FinanceService>();
         services.AddScoped<IWebhookManagementService, WebhookManagementService>();
+        services.AddScoped<IAuditService, AuditService>();
 
         return services;
     }

@@ -60,3 +60,11 @@ public enum WebhookDeliveryStatus
     Failed = 2,
     DeadLetter = 3
 }
+
+public enum AuditCategory
+{
+    Orders = 0,
+    Finance = 1,
+    Auth = 2,
+    Integrations = 3
+}

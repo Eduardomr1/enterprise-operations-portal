@@ -1,6 +1,7 @@
 using OpsCore.Application.Abstractions;
 using OpsCore.Application.DTOs;
 using OpsCore.Domain.Entities;
+using OpsCore.Domain.Enums;
 using OpsCore.Domain.Exceptions;
 
 namespace OpsCore.Application.Services;
@@ -19,6 +20,7 @@ public sealed class AuthService(
     IDepartmentRepository departmentRepository,
     IPasswordHasher passwordHasher,
     ITokenService tokenService,
+    IAuditService auditService,
     IUnitOfWork unitOfWork) : IAuthService
 {
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request, string? ipAddress, CancellationToken cancellationToken = default)
@@ -56,6 +58,21 @@ public sealed class AuthService(
 
         user.RecordLogin();
         var response = await IssueTokenPairAsync(user, user.Department?.Name, Guid.NewGuid(), ipAddress, cancellationToken);
+        await auditService.RecordAsync(
+            AuditCategory.Auth,
+            "Auth.LoginSucceeded",
+            nameof(ApplicationUser),
+            user.Id.ToString(),
+            user.FullName,
+            user.Email,
+            $"User {user.Email} ({user.Role}) authenticated successfully.",
+            new
+            {
+                Role = user.Role.ToString(),
+                IpAddress = ipAddress ?? "unknown",
+                DepartmentCode = user.Department?.Code
+            },
+            cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return response;
@@ -80,6 +97,23 @@ public sealed class AuthService(
                 storedToken.TokenFamilyId,
                 "Refresh token reuse detected — entire family revoked.",
                 ipAddress,
+                cancellationToken);
+            await auditService.RecordAsync(
+                AuditCategory.Auth,
+                "Auth.TokenReuseDetected",
+                nameof(RefreshToken),
+                storedToken.TokenFamilyId.ToString(),
+                storedToken.User?.FullName ?? "Security Monitor",
+                storedToken.User?.Email ?? "security@opscore.local",
+                $"Refresh token replay detected for token family {storedToken.TokenFamilyId}; entire session family revoked.",
+                new
+                {
+                    storedToken.UserId,
+                    storedToken.TokenFamilyId,
+                    ReplayedTokenId = storedToken.Id,
+                    IpAddress = ipAddress ?? "unknown",
+                    OriginalReasonRevoked = storedToken.ReasonRevoked
+                },
                 cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
 

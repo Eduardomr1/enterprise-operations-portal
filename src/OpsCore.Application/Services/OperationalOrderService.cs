@@ -11,14 +11,14 @@ public interface IOperationalOrderService
 {
     Task<PagedResult<OperationalOrderSummaryDto>> GetPagedAsync(OrderFilterQuery query, CancellationToken cancellationToken = default);
     Task<OperationalOrderDetailDto> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
-    Task<OperationalOrderDetailDto> CreateAsync(CreateOrderRequest request, Guid requestedByUserId, CancellationToken cancellationToken = default);
+    Task<OperationalOrderDetailDto> CreateAsync(CreateOrderRequest request, Guid requestedByUserId, string? actorName = null, string? actorEmail = null, CancellationToken cancellationToken = default);
     Task<OperationalOrderDetailDto> UpdateDraftAsync(Guid id, UpdateOrderRequest request, CancellationToken cancellationToken = default);
     Task<OperationalOrderDetailDto> SubmitAsync(Guid id, CancellationToken cancellationToken = default);
-    Task<OperationalOrderDetailDto> ApproveAsync(Guid id, Guid approverUserId, string approverName, CancellationToken cancellationToken = default);
-    Task<OperationalOrderDetailDto> RejectAsync(Guid id, RejectOrderRequest request, string actorName, CancellationToken cancellationToken = default);
+    Task<OperationalOrderDetailDto> ApproveAsync(Guid id, Guid approverUserId, string approverName, string? approverEmail = null, CancellationToken cancellationToken = default);
+    Task<OperationalOrderDetailDto> RejectAsync(Guid id, RejectOrderRequest request, string actorName, string? actorEmail = null, CancellationToken cancellationToken = default);
     Task<OperationalOrderDetailDto> StartExecutionAsync(Guid id, string actorName, CancellationToken cancellationToken = default);
-    Task<OperationalOrderDetailDto> CompleteAsync(Guid id, CompleteOrderRequest request, string actorName, CancellationToken cancellationToken = default);
-    Task<OperationalOrderDetailDto> CancelAsync(Guid id, CancelOrderRequest request, string actorName, CancellationToken cancellationToken = default);
+    Task<OperationalOrderDetailDto> CompleteAsync(Guid id, CompleteOrderRequest request, string actorName, string? actorEmail = null, CancellationToken cancellationToken = default);
+    Task<OperationalOrderDetailDto> CancelAsync(Guid id, CancelOrderRequest request, string actorName, string? actorEmail = null, CancellationToken cancellationToken = default);
     Task<byte[]> ExportCsvAsync(OrderFilterQuery query, CancellationToken cancellationToken = default);
 }
 
@@ -28,6 +28,7 @@ public sealed class OperationalOrderService(
     IFinancialLedgerRepository ledgerRepository,
     IWebhookDispatcher webhookDispatcher,
     IReportExporter reportExporter,
+    IAuditService auditService,
     IUnitOfWork unitOfWork) : IOperationalOrderService
 {
     public async Task<PagedResult<OperationalOrderSummaryDto>> GetPagedAsync(OrderFilterQuery query, CancellationToken cancellationToken = default)
@@ -50,7 +51,7 @@ public sealed class OperationalOrderService(
         return MapDetail(order, DateTime.UtcNow);
     }
 
-    public async Task<OperationalOrderDetailDto> CreateAsync(CreateOrderRequest request, Guid requestedByUserId, CancellationToken cancellationToken = default)
+    public async Task<OperationalOrderDetailDto> CreateAsync(CreateOrderRequest request, Guid requestedByUserId, string? actorName = null, string? actorEmail = null, CancellationToken cancellationToken = default)
     {
         var department = await departmentRepository.GetByIdAsync(request.DepartmentId, cancellationToken)
             ?? throw new NotFoundException(nameof(Department), request.DepartmentId);
@@ -95,6 +96,27 @@ public sealed class OperationalOrderService(
         }
 
         await orderRepository.AddAsync(order, cancellationToken);
+        await auditService.RecordAsync(
+            AuditCategory.Orders,
+            "Order.Created",
+            nameof(OperationalOrder),
+            order.Id.ToString(),
+            actorName,
+            actorEmail,
+            FormattableString.Invariant($"Created operational order {order.OrderNumber} ({order.Title}) in {department.Code} for {order.EstimatedAmount:F2} {order.Currency}."),
+            new
+            {
+                order.OrderNumber,
+                DepartmentCode = department.Code,
+                Status = order.Status.ToString(),
+                Priority = order.Priority.ToString(),
+                Category = order.Category.ToString(),
+                order.EstimatedAmount,
+                order.Currency,
+                LineCount = order.Lines.Count,
+                request.SubmitImmediately
+            },
+            cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var hydrated = await orderRepository.GetByIdWithDetailsAsync(order.Id, cancellationToken) ?? order;
@@ -134,7 +156,7 @@ public sealed class OperationalOrderService(
         return MapDetail(order, DateTime.UtcNow);
     }
 
-    public async Task<OperationalOrderDetailDto> ApproveAsync(Guid id, Guid approverUserId, string approverName, CancellationToken cancellationToken = default)
+    public async Task<OperationalOrderDetailDto> ApproveAsync(Guid id, Guid approverUserId, string approverName, string? approverEmail = null, CancellationToken cancellationToken = default)
     {
         var (order, deptCode) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -159,6 +181,25 @@ public sealed class OperationalOrderService(
                 entity.Currency);
 
             await ledgerRepository.AddAsync(commitmentEntry, ct);
+            await auditService.RecordAsync(
+                AuditCategory.Orders,
+                "Order.Approved",
+                nameof(OperationalOrder),
+                entity.Id.ToString(),
+                approverName,
+                approverEmail,
+                FormattableString.Invariant($"Approved order {entity.OrderNumber} and reserved {entity.EstimatedAmount:F2} {entity.Currency} from {department.Code}."),
+                new
+                {
+                    entity.OrderNumber,
+                    DepartmentCode = department.Code,
+                    entity.EstimatedAmount,
+                    entity.Currency,
+                    ApproverUserId = approverUserId,
+                    AvailableBudgetAfter = department.AvailableBudget,
+                    LedgerEntryNumber = commitmentEntry.EntryNumber
+                },
+                ct);
             await unitOfWork.SaveChangesAsync(ct);
 
             return (entity, department.Code);
@@ -182,15 +223,32 @@ public sealed class OperationalOrderService(
         return MapDetail(order, DateTime.UtcNow, dispatchSummary);
     }
 
-    public async Task<OperationalOrderDetailDto> RejectAsync(Guid id, RejectOrderRequest request, string actorName, CancellationToken cancellationToken = default)
+    public async Task<OperationalOrderDetailDto> RejectAsync(Guid id, RejectOrderRequest request, string actorName, string? actorEmail = null, CancellationToken cancellationToken = default)
     {
         var order = await orderRepository.GetByIdWithDetailsAsync(id, cancellationToken)
             ?? throw new NotFoundException(nameof(OperationalOrder), id);
 
+        var deptCode = order.Department?.Code ?? "GEN";
         order.Reject(request.Reason);
+        await auditService.RecordAsync(
+            AuditCategory.Orders,
+            "Order.Rejected",
+            nameof(OperationalOrder),
+            order.Id.ToString(),
+            actorName,
+            actorEmail,
+            $"Rejected order {order.OrderNumber}: {request.Reason}",
+            new
+            {
+                order.OrderNumber,
+                DepartmentCode = deptCode,
+                request.Reason,
+                order.EstimatedAmount,
+                order.Currency
+            },
+            cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var deptCode = order.Department?.Code ?? "GEN";
         var dispatchSummary = await webhookDispatcher.DispatchOrderEventAsync(
             "order.rejected",
             order,
@@ -220,7 +278,7 @@ public sealed class OperationalOrderService(
         return MapDetail(order, DateTime.UtcNow, dispatchSummary);
     }
 
-    public async Task<OperationalOrderDetailDto> CompleteAsync(Guid id, CompleteOrderRequest request, string actorName, CancellationToken cancellationToken = default)
+    public async Task<OperationalOrderDetailDto> CompleteAsync(Guid id, CompleteOrderRequest request, string actorName, string? actorEmail = null, CancellationToken cancellationToken = default)
     {
         var (order, deptCode) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -262,6 +320,25 @@ public sealed class OperationalOrderService(
                 await ledgerRepository.AddAsync(varianceEntry, ct);
             }
 
+            await auditService.RecordAsync(
+                AuditCategory.Orders,
+                "Order.Completed",
+                nameof(OperationalOrder),
+                entity.Id.ToString(),
+                actorName,
+                actorEmail,
+                FormattableString.Invariant($"Completed order {entity.OrderNumber} with settled actual expense {request.ActualAmount:F2} {entity.Currency} (variance: {variance:F2})."),
+                new
+                {
+                    entity.OrderNumber,
+                    DepartmentCode = department.Code,
+                    entity.EstimatedAmount,
+                    request.ActualAmount,
+                    BudgetVariance = variance,
+                    entity.Currency,
+                    ExpenseLedgerEntryNumber = expenseEntry.EntryNumber
+                },
+                ct);
             await unitOfWork.SaveChangesAsync(ct);
             return (entity, department.Code);
         }, cancellationToken);
@@ -276,7 +353,7 @@ public sealed class OperationalOrderService(
         return MapDetail(order, DateTime.UtcNow, dispatchSummary);
     }
 
-    public async Task<OperationalOrderDetailDto> CancelAsync(Guid id, CancelOrderRequest request, string actorName, CancellationToken cancellationToken = default)
+    public async Task<OperationalOrderDetailDto> CancelAsync(Guid id, CancelOrderRequest request, string actorName, string? actorEmail = null, CancellationToken cancellationToken = default)
     {
         var (order, deptCode) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -305,6 +382,24 @@ public sealed class OperationalOrderService(
                 await ledgerRepository.AddAsync(reversal, ct);
             }
 
+            await auditService.RecordAsync(
+                AuditCategory.Orders,
+                "Order.Cancelled",
+                nameof(OperationalOrder),
+                entity.Id.ToString(),
+                actorName,
+                actorEmail,
+                $"Cancelled order {entity.OrderNumber}: {request.Reason}",
+                new
+                {
+                    entity.OrderNumber,
+                    DepartmentCode = department.Code,
+                    request.Reason,
+                    BudgetReleased = requiresBudgetRelease,
+                    ReleasedAmount = requiresBudgetRelease ? entity.EstimatedAmount : 0m,
+                    entity.Currency
+                },
+                ct);
             await unitOfWork.SaveChangesAsync(ct);
             return (entity, department.Code);
         }, cancellationToken);
