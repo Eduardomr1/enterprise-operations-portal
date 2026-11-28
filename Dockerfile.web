@@ -1,0 +1,26 @@
+FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+WORKDIR /src
+
+COPY Directory.Build.props Directory.Packages.props OpsCore.sln ./
+COPY src/OpsCore.Domain/OpsCore.Domain.csproj src/OpsCore.Domain/
+COPY src/OpsCore.Application/OpsCore.Application.csproj src/OpsCore.Application/
+COPY src/OpsCore.Web/OpsCore.Web.csproj src/OpsCore.Web/
+
+RUN dotnet restore src/OpsCore.Web/OpsCore.Web.csproj
+
+COPY src/OpsCore.Domain/ src/OpsCore.Domain/
+COPY src/OpsCore.Application/ src/OpsCore.Application/
+COPY src/OpsCore.Web/ src/OpsCore.Web/
+
+RUN dotnet publish src/OpsCore.Web/OpsCore.Web.csproj -c Release -o /app/publish --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS runtime
+WORKDIR /app
+COPY --from=build /app/publish ./
+
+ENV ASPNETCORE_URLS=http://+:8081
+ENV ASPNETCORE_ENVIRONMENT=Production
+EXPOSE 8081
+
+USER $APP_UID
+ENTRYPOINT ["dotnet", "OpsCore.Web.dll"]
