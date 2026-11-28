@@ -1,0 +1,34 @@
+# .NET / Visual Studio
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+TestResults/
+coverage/
+*.trx
+*.coverage
+*.coveragexml
+
+# Local databases & runtime files
+*.db
+*.db-shm
+*.db-wal
+*.mdf
+*.ldf
+
+# Secrets & Environment
+.env
+.env.local
+appsettings.Local.json
+appsettings.Secrets.json
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json

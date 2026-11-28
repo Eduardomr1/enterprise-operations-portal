@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>OpsCore.Web</RootNamespace>
+    <AssemblyName>OpsCore.Web</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OpsCore.Application\OpsCore.Application.csproj" />
+  </ItemGroup>
+</Project>
