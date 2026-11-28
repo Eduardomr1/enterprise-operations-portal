@@ -46,6 +46,7 @@ public static class DependencyInjection
         services.AddScoped<IFinancialLedgerRepository, FinancialLedgerRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IWebhookRepository, WebhookRepository>();
+        services.AddScoped<IAuditRepository, AuditRepository>();
 
         services.AddScoped<IDashboardReadService, DapperDashboardReadService>();
         services.AddScoped<DatabaseSeeder>();

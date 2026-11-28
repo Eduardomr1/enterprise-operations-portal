@@ -240,6 +240,25 @@ BEGIN
 END
 GO
 
+-- erp.AuditEvents (Immutable Compliance & Activity Trail)
+IF OBJECT_ID(N'erp.AuditEvents', N'U') IS NULL
+BEGIN
+    CREATE TABLE [erp].[AuditEvents] (
+        [Id]             UNIQUEIDENTIFIER NOT NULL CONSTRAINT [PK_AuditEvents] PRIMARY KEY,
+        [Category]       NVARCHAR(30)     NOT NULL,
+        [Action]         NVARCHAR(100)    NOT NULL,
+        [EntityType]     NVARCHAR(80)     NOT NULL,
+        [EntityId]       NVARCHAR(100)    NOT NULL,
+        [ActorName]      NVARCHAR(150)    NOT NULL,
+        [ActorEmail]     NVARCHAR(256)    NOT NULL,
+        [Summary]        NVARCHAR(500)    NOT NULL,
+        [MetadataJson]   NVARCHAR(MAX)    NOT NULL CONSTRAINT [DF_AuditEvents_MetadataJson] DEFAULT (N'{}'),
+        [OccurredAtUtc]  DATETIME2(3)     NOT NULL CONSTRAINT [DF_AuditEvents_OccurredAtUtc] DEFAULT (SYSUTCDATETIME()),
+        CONSTRAINT [CK_AuditEvents_Category] CHECK ([Category] IN (N'Orders', N'Finance', N'Auth', N'Integrations'))
+    );
+END
+GO
+
 /* ----------------------------------------------------------------------------
    3. High-Performance Covering & Filtered Non-Clustered Indexes
    ---------------------------------------------------------------------------- */
@@ -282,6 +301,14 @@ BEGIN
     CREATE NONCLUSTERED INDEX [IX_WebhookLogs_Status_Dispatched]
         ON [integration].[WebhookDeliveryLogs] ([Status], [DispatchedAtUtc] DESC)
         INCLUDE ([SubscriptionId], [EventType], [HttpStatusCode], [DurationMs]);
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_AuditEvents_Occurred_Category' AND object_id = OBJECT_ID(N'erp.AuditEvents'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_AuditEvents_Occurred_Category]
+        ON [erp].[AuditEvents] ([OccurredAtUtc] DESC, [Category])
+        INCLUDE ([Action], [EntityType], [EntityId], [ActorName], [ActorEmail], [Summary]);
 END
 GO
 

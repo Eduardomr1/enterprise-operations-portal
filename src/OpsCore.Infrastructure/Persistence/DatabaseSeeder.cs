@@ -196,6 +196,45 @@ public sealed class DatabaseSeeder(
 
         await dbContext.WebhookSubscriptions.AddRangeAsync([mondaySub, wrikeSub], cancellationToken);
 
+        var initialAuditEvents = new[]
+        {
+            AuditEvent.Create(
+                AuditCategory.Finance,
+                "Finance.BudgetAllocated",
+                nameof(Department),
+                DeptEngId.ToString(),
+                admin.FullName,
+                admin.Email,
+                "Annual FY budget baseline of 1200000.00 USD initialized for ENG-03 (FY-INIT-ENG).",
+                "{\"departmentCode\":\"ENG-03\",\"allocatedAmount\":1200000.00,\"referenceCode\":\"FY-INIT-ENG\"}",
+                new DateTime(now.Year, 1, 5, 8, 0, 0, DateTimeKind.Utc),
+                Guid.Parse("66666666-6666-6666-6666-666666666601")),
+            AuditEvent.Create(
+                AuditCategory.Orders,
+                "Order.Approved",
+                nameof(OperationalOrder),
+                order3.Id.ToString(),
+                admin.FullName,
+                admin.Email,
+                $"Approved order {order3.OrderNumber} and reserved 78500.00 USD from OPS-01.",
+                $"{{\"orderNumber\":\"{order3.OrderNumber}\",\"departmentCode\":\"OPS-01\",\"estimatedAmount\":78500.00,\"externalTaskId\":\"MON-ITEM-90211\"}}",
+                order3.ApprovedAtUtc ?? now.AddDays(-2),
+                Guid.Parse("66666666-6666-6666-6666-666666666602")),
+            AuditEvent.Create(
+                AuditCategory.Integrations,
+                "Integration.ConnectorRegistered",
+                nameof(WebhookSubscription),
+                mondaySub.Id.ToString(),
+                admin.FullName,
+                admin.Email,
+                "Registered HMAC-SHA256 signed Monday.com Operations Board Sync connector.",
+                "{\"provider\":\"MondayCom\",\"workspaceRef\":\"board-9482710\",\"events\":[\"order.approved\",\"order.completed\",\"order.rejected\"]}",
+                now.AddDays(-1),
+                Guid.Parse("66666666-6666-6666-6666-666666666603"))
+        };
+
+        await dbContext.AuditEvents.AddRangeAsync(initialAuditEvents, cancellationToken);
+
         await dbContext.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Seeded initial OpsCore enterprise dataset successfully.");
     }

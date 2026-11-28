@@ -334,3 +334,79 @@ public sealed class WebhookRepository(OpsCoreDbContext dbContext) : IWebhookRepo
             .ToListAsync(cancellationToken);
     }
 }
+
+public sealed class AuditRepository(OpsCoreDbContext dbContext) : IAuditRepository
+{
+    public async Task<PagedResult<AuditEvent>> GetPagedAsync(AuditFilterQuery query, CancellationToken cancellationToken = default)
+    {
+        var filtered = ApplyFilters(query);
+        var total = await filtered.CountAsync(cancellationToken);
+
+        var items = await filtered
+            .OrderByDescending(e => e.OccurredAtUtc)
+            .ThenByDescending(e => e.Id)
+            .Skip((query.Page - 1) * query.PageSize)
+            .Take(query.PageSize)
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<AuditEvent>(items, total, query.Page, query.PageSize);
+    }
+
+    public async Task<IReadOnlyList<AuditEvent>> GetForExportAsync(AuditFilterQuery query, CancellationToken cancellationToken = default)
+    {
+        return await ApplyFilters(query)
+            .OrderByDescending(e => e.OccurredAtUtc)
+            .ThenByDescending(e => e.Id)
+            .Take(5000)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task AddAsync(AuditEvent auditEvent, CancellationToken cancellationToken = default) =>
+        await dbContext.AuditEvents.AddAsync(auditEvent, cancellationToken);
+
+    private IQueryable<AuditEvent> ApplyFilters(AuditFilterQuery query)
+    {
+        var q = dbContext.AuditEvents.AsNoTracking().AsQueryable();
+
+        if (query.Category.HasValue)
+        {
+            q = q.Where(e => e.Category == query.Category.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Action))
+        {
+            var actionTerm = query.Action.Trim().ToLowerInvariant();
+            q = q.Where(e => e.Action.ToLower().Contains(actionTerm));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.EntityType))
+        {
+            var entityTerm = query.EntityType.Trim().ToLowerInvariant();
+            q = q.Where(e => e.EntityType.ToLower() == entityTerm);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim().ToLowerInvariant();
+            q = q.Where(e =>
+                e.Action.ToLower().Contains(term) ||
+                e.EntityType.ToLower().Contains(term) ||
+                e.EntityId.ToLower().Contains(term) ||
+                e.ActorName.ToLower().Contains(term) ||
+                e.ActorEmail.ToLower().Contains(term) ||
+                e.Summary.ToLower().Contains(term));
+        }
+
+        if (query.FromUtc.HasValue)
+        {
+            q = q.Where(e => e.OccurredAtUtc >= query.FromUtc.Value);
+        }
+
+        if (query.ToUtc.HasValue)
+        {
+            q = q.Where(e => e.OccurredAtUtc <= query.ToUtc.Value);
+        }
+
+        return q;
+    }
+}

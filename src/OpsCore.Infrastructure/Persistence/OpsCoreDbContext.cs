@@ -13,6 +13,7 @@ public sealed class OpsCoreDbContext(DbContextOptions<OpsCoreDbContext> options)
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<WebhookSubscription> WebhookSubscriptions => Set<WebhookSubscription>();
     public DbSet<WebhookDeliveryLog> WebhookDeliveryLogs => Set<WebhookDeliveryLog>();
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -27,6 +28,7 @@ public sealed class OpsCoreDbContext(DbContextOptions<OpsCoreDbContext> options)
         ConfigureFinancialLedgerEntry(modelBuilder, isSqlServer);
         ConfigureWebhookSubscription(modelBuilder, isSqlServer);
         ConfigureWebhookDeliveryLog(modelBuilder, isSqlServer);
+        ConfigureAuditEvent(modelBuilder, isSqlServer);
     }
 
     private static void ConfigureDepartment(ModelBuilder modelBuilder, bool isSqlServer)
@@ -269,5 +271,32 @@ public sealed class OpsCoreDbContext(DbContextOptions<OpsCoreDbContext> options)
             .WithMany()
             .HasForeignKey(x => x.SubscriptionId)
             .OnDelete(DeleteBehavior.Cascade);
+    }
+
+    private static void ConfigureAuditEvent(ModelBuilder modelBuilder, bool isSqlServer)
+    {
+        var entity = modelBuilder.Entity<AuditEvent>();
+        if (isSqlServer)
+        {
+            entity.ToTable("AuditEvents", "erp");
+        }
+        else
+        {
+            entity.ToTable("AuditEvents");
+        }
+
+        entity.HasKey(x => x.Id);
+        entity.Property(x => x.Category).HasConversion<string>().HasMaxLength(30).IsRequired();
+        entity.Property(x => x.Action).HasMaxLength(100).IsRequired();
+        entity.Property(x => x.EntityType).HasMaxLength(80).IsRequired();
+        entity.Property(x => x.EntityId).HasMaxLength(100).IsRequired();
+        entity.Property(x => x.ActorName).HasMaxLength(150).IsRequired();
+        entity.Property(x => x.ActorEmail).HasMaxLength(256).IsRequired();
+        entity.Property(x => x.Summary).HasMaxLength(500).IsRequired();
+        entity.Property(x => x.MetadataJson).IsRequired();
+
+        entity.HasIndex(x => new { x.OccurredAtUtc, x.Category })
+            .HasDatabaseName("IX_AuditEvents_Occurred_Category")
+            .IsDescending(true, false);
     }
 }

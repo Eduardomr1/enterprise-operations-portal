@@ -136,6 +136,20 @@ WHEN NOT MATCHED THEN
     INSERT ([Id], [Name], [Provider], [TargetUrl], [SigningSecret], [EventTypes], [ExternalWorkspaceRef], [IsActive], [MaxRetries])
     VALUES (src.[Id], src.[Name], src.[Provider], src.[TargetUrl], src.[SigningSecret], src.[EventTypes], src.[ExternalWorkspaceRef], src.[IsActive], src.[MaxRetries]);
 
+/* ----------------------------------------------------------------------------
+   6. Initial Immutable Compliance Audit Events
+   ---------------------------------------------------------------------------- */
+MERGE [erp].[AuditEvents] AS target
+USING (VALUES
+    (CONVERT(UNIQUEIDENTIFIER, '66666666-6666-6666-6666-666666666601'), N'Finance',      N'Finance.BudgetAllocated',         N'Department',          CONVERT(NVARCHAR(100), @DeptEng),   N'Eduardo Maytorena', N'admin@opscore.local', N'Annual FY budget baseline of 1200000.00 USD initialized for ENG-03 (FY-INIT-ENG).', N'{"departmentCode":"ENG-03","allocatedAmount":1200000.00,"referenceCode":"FY-INIT-ENG"}', DATEADD(DAY, -30, SYSUTCDATETIME())),
+    (CONVERT(UNIQUEIDENTIFIER, '66666666-6666-6666-6666-666666666602'), N'Orders',       N'Order.Approved',                  N'OperationalOrder',    CONVERT(NVARCHAR(100), @Order3),    N'Eduardo Maytorena', N'admin@opscore.local', N'Approved order ORD-2026-0003 and reserved 78500.00 USD from OPS-01.',               N'{"orderNumber":"ORD-2026-0003","departmentCode":"OPS-01","estimatedAmount":78500.00,"externalTaskId":"MON-ITEM-90211"}', DATEADD(DAY, -2, SYSUTCDATETIME())),
+    (CONVERT(UNIQUEIDENTIFIER, '66666666-6666-6666-6666-666666666603'), N'Integrations', N'Integration.ConnectorRegistered', N'WebhookSubscription', CONVERT(NVARCHAR(100), @SubMonday), N'Eduardo Maytorena', N'admin@opscore.local', N'Registered HMAC-SHA256 signed Monday.com Operations Board Sync connector.',         N'{"provider":"MondayCom","workspaceRef":"board-9482710","events":["order.approved","order.completed","order.rejected"]}', DATEADD(DAY, -1, SYSUTCDATETIME()))
+) AS src ([Id], [Category], [Action], [EntityType], [EntityId], [ActorName], [ActorEmail], [Summary], [MetadataJson], [OccurredAtUtc])
+ON target.[Id] = src.[Id]
+WHEN NOT MATCHED THEN
+    INSERT ([Id], [Category], [Action], [EntityType], [EntityId], [ActorName], [ActorEmail], [Summary], [MetadataJson], [OccurredAtUtc])
+    VALUES (src.[Id], src.[Category], src.[Action], src.[EntityType], src.[EntityId], src.[ActorName], src.[ActorEmail], src.[Summary], src.[MetadataJson], src.[OccurredAtUtc]);
+
 COMMIT TRANSACTION;
 
 PRINT N'[OpsCore] 03_seed_data.sql applied successfully.';

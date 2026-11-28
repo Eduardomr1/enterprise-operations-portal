@@ -62,6 +62,30 @@ public sealed class CsvReportExporter : IReportExporter
         return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
     }
 
+    public byte[] ExportAuditCsv(IEnumerable<AuditEventDto> events)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("Id,OccurredAtUtc,Category,Action,EntityType,EntityId,ActorName,ActorEmail,Summary,MetadataJson");
+
+        foreach (var e in events)
+        {
+            sb.AppendJoin(',',
+                e.Id.ToString("D"),
+                e.OccurredAtUtc.ToString("O", CultureInfo.InvariantCulture),
+                Escape(e.Category),
+                Escape(e.Action),
+                Escape(e.EntityType),
+                Escape(e.EntityId),
+                Escape(e.ActorName),
+                Escape(e.ActorEmail),
+                Escape(e.Summary),
+                Escape(e.MetadataJson));
+            sb.AppendLine();
+        }
+
+        return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+    }
+
     public static string Escape(string value)
     {
         if (string.IsNullOrEmpty(value))
