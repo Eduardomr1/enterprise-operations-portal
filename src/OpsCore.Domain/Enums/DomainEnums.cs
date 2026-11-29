@@ -68,3 +68,10 @@ public enum AuditCategory
     Auth = 2,
     Integrations = 3
 }
+
+public enum VendorRiskRating
+{
+    Low = 0,
+    Medium = 1,
+    High = 2
+}

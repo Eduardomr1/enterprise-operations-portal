@@ -63,3 +63,13 @@ public interface IAuditRepository
     Task<IReadOnlyList<AuditEvent>> GetForExportAsync(AuditFilterQuery query, CancellationToken cancellationToken = default);
     Task AddAsync(AuditEvent auditEvent, CancellationToken cancellationToken = default);
 }
+
+public interface IVendorRepository
+{
+    Task<Vendor?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<Vendor?> GetByCodeAsync(string code, CancellationToken cancellationToken = default);
+    Task<Vendor?> GetByTaxIdAsync(string taxId, CancellationToken cancellationToken = default);
+    Task<PagedResult<Vendor>> GetPagedAsync(VendorFilterQuery query, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Vendor>> GetForExportAsync(VendorFilterQuery query, CancellationToken cancellationToken = default);
+    Task AddAsync(Vendor vendor, CancellationToken cancellationToken = default);
+}

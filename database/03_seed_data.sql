@@ -150,6 +150,20 @@ WHEN NOT MATCHED THEN
     INSERT ([Id], [Category], [Action], [EntityType], [EntityId], [ActorName], [ActorEmail], [Summary], [MetadataJson], [OccurredAtUtc])
     VALUES (src.[Id], src.[Category], src.[Action], src.[EntityType], src.[EntityId], src.[ActorName], src.[ActorEmail], src.[Summary], src.[MetadataJson], src.[OccurredAtUtc]);
 
+/* ----------------------------------------------------------------------------
+   7. Enterprise Vendors (Contract Spend Cap Governance)
+   ---------------------------------------------------------------------------- */
+MERGE [erp].[Vendors] AS target
+USING (VALUES
+    (CONVERT(UNIQUEIDENTIFIER, '77777777-7777-7777-7777-777777777701'), N'VND-CLOUD-01', N'Stratos Cloud Infrastructure Corp.',  N'US-94-3829104', N'Infrastructure', N'Low',    CAST(650000.00 AS DECIMAL(18,2)), CAST(312400.00 AS DECIMAL(18,2)), N'contracts@stratoscloud.example',  1),
+    (CONVERT(UNIQUEIDENTIFIER, '77777777-7777-7777-7777-777777777702'), N'VND-SEC-02',   N'Aegis Sentinel Compliance Labs LLC', N'US-82-6194021', N'Compliance',     N'Medium', CAST(240000.00 AS DECIMAL(18,2)), CAST(178500.00 AS DECIMAL(18,2)), N'billing@aegissentinel.example',   1),
+    (CONVERT(UNIQUEIDENTIFIER, '77777777-7777-7777-7777-777777777703'), N'VND-LOG-03',   N'Meridian Industrial Supply Partners', N'US-71-4058893', N'Equipment',     N'High',   CAST(180000.00 AS DECIMAL(18,2)), CAST(153000.00 AS DECIMAL(18,2)), N'accounts@meridiansupply.example', 1)
+) AS src ([Id], [Code], [LegalName], [TaxId], [Category], [RiskRating], [AnnualContractCap], [CommittedSpend], [ContactEmail], [IsActive])
+ON target.[Id] = src.[Id]
+WHEN NOT MATCHED THEN
+    INSERT ([Id], [Code], [LegalName], [TaxId], [Category], [RiskRating], [AnnualContractCap], [CommittedSpend], [ContactEmail], [IsActive])
+    VALUES (src.[Id], src.[Code], src.[LegalName], src.[TaxId], src.[Category], src.[RiskRating], src.[AnnualContractCap], src.[CommittedSpend], src.[ContactEmail], src.[IsActive]);
+
 COMMIT TRANSACTION;
 
 PRINT N'[OpsCore] 03_seed_data.sql applied successfully.';

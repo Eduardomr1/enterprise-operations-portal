@@ -149,3 +149,88 @@ public sealed class CreateWebhookSubscriptionRequestValidator : AbstractValidato
         RuleFor(x => x.MaxRetries).InclusiveBetween(0, 10);
     }
 }
+
+public sealed class CreateVendorRequestValidator : AbstractValidator<CreateVendorRequest>
+{
+    public CreateVendorRequestValidator()
+    {
+        RuleFor(x => x.Code)
+            .NotEmpty()
+            .MinimumLength(3)
+            .MaximumLength(24)
+            .Matches("^[A-Za-z0-9_-]+$").WithMessage("Vendor code may only contain letters, digits, hyphens, and underscores.");
+
+        RuleFor(x => x.LegalName)
+            .NotEmpty()
+            .MinimumLength(3)
+            .MaximumLength(160);
+
+        RuleFor(x => x.TaxId)
+            .NotEmpty()
+            .MinimumLength(5)
+            .MaximumLength(40)
+            .Matches("^[A-Za-z0-9-]+$").WithMessage("TaxId may only contain letters, digits, and hyphens.");
+
+        RuleFor(x => x.Category)
+            .NotEmpty()
+            .MinimumLength(2)
+            .MaximumLength(60);
+
+        RuleFor(x => x.RiskRating).IsInEnum();
+
+        RuleFor(x => x.AnnualContractCap)
+            .GreaterThan(0m)
+            .LessThanOrEqualTo(500_000_000m);
+
+        RuleFor(x => x.ContactEmail)
+            .NotEmpty()
+            .EmailAddress()
+            .MaximumLength(256);
+    }
+}
+
+public sealed class UpdateVendorRequestValidator : AbstractValidator<UpdateVendorRequest>
+{
+    public UpdateVendorRequestValidator()
+    {
+        RuleFor(x => x.LegalName)
+            .NotEmpty()
+            .MinimumLength(3)
+            .MaximumLength(160);
+
+        RuleFor(x => x.Category)
+            .NotEmpty()
+            .MinimumLength(2)
+            .MaximumLength(60);
+
+        RuleFor(x => x.RiskRating).IsInEnum();
+
+        RuleFor(x => x.AnnualContractCap)
+            .GreaterThan(0m)
+            .LessThanOrEqualTo(500_000_000m);
+
+        RuleFor(x => x.ContactEmail)
+            .NotEmpty()
+            .EmailAddress()
+            .MaximumLength(256);
+    }
+}
+
+public sealed class RecordVendorSpendRequestValidator : AbstractValidator<RecordVendorSpendRequest>
+{
+    public RecordVendorSpendRequestValidator()
+    {
+        RuleFor(x => x.Amount)
+            .GreaterThan(0m)
+            .LessThanOrEqualTo(500_000_000m);
+
+        RuleFor(x => x.ReferenceCode)
+            .NotEmpty()
+            .MinimumLength(3)
+            .MaximumLength(64);
+
+        RuleFor(x => x.Notes)
+            .MaximumLength(500)
+            .When(x => x.Notes is not null);
+    }
+}

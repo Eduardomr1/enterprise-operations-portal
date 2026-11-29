@@ -259,6 +259,31 @@ BEGIN
 END
 GO
 
+-- erp.Vendors (Vendor Registry & Contract Spend Cap Governance)
+IF OBJECT_ID(N'erp.Vendors', N'U') IS NULL
+BEGIN
+    CREATE TABLE [erp].[Vendors] (
+        [Id]                UNIQUEIDENTIFIER NOT NULL CONSTRAINT [PK_Vendors] PRIMARY KEY,
+        [Code]              NVARCHAR(24)     NOT NULL,
+        [LegalName]         NVARCHAR(160)    NOT NULL,
+        [TaxId]             NVARCHAR(40)     NOT NULL,
+        [Category]          NVARCHAR(60)     NOT NULL,
+        [RiskRating]        NVARCHAR(20)     NOT NULL,
+        [AnnualContractCap] DECIMAL(18, 2)   NOT NULL,
+        [CommittedSpend]    DECIMAL(18, 2)   NOT NULL CONSTRAINT [DF_Vendors_CommittedSpend] DEFAULT (0),
+        [ContactEmail]      NVARCHAR(256)    NOT NULL,
+        [IsActive]          BIT              NOT NULL CONSTRAINT [DF_Vendors_IsActive] DEFAULT (1),
+        [CreatedAtUtc]      DATETIME2(3)     NOT NULL CONSTRAINT [DF_Vendors_CreatedAtUtc] DEFAULT (SYSUTCDATETIME()),
+        [UpdatedAtUtc]      DATETIME2(3)     NULL,
+        [RowVersion]        ROWVERSION       NOT NULL,
+        CONSTRAINT [UQ_Vendors_Code] UNIQUE ([Code]),
+        CONSTRAINT [UQ_Vendors_TaxId] UNIQUE ([TaxId]),
+        CONSTRAINT [CK_Vendors_RiskRating] CHECK ([RiskRating] IN (N'Low', N'Medium', N'High')),
+        CONSTRAINT [CK_Vendors_CapAndSpend] CHECK ([AnnualContractCap] > 0 AND [CommittedSpend] >= 0 AND [CommittedSpend] <= [AnnualContractCap])
+    );
+END
+GO
+
 /* ----------------------------------------------------------------------------
    3. High-Performance Covering & Filtered Non-Clustered Indexes
    ---------------------------------------------------------------------------- */
@@ -309,6 +334,14 @@ BEGIN
     CREATE NONCLUSTERED INDEX [IX_AuditEvents_Occurred_Category]
         ON [erp].[AuditEvents] ([OccurredAtUtc] DESC, [Category])
         INCLUDE ([Action], [EntityType], [EntityId], [ActorName], [ActorEmail], [Summary]);
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Vendors_Active_Risk' AND object_id = OBJECT_ID(N'erp.Vendors'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_Vendors_Active_Risk]
+        ON [erp].[Vendors] ([IsActive], [RiskRating], [Code])
+        INCLUDE ([LegalName], [TaxId], [Category], [AnnualContractCap], [CommittedSpend], [ContactEmail]);
 END
 GO
 
