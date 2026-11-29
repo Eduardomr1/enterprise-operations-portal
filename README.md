@@ -20,7 +20,7 @@ The solution enforces **Clean Architecture** with strict inward dependency flow 
 ```mermaid
 flowchart LR
     subgraph Client["Presentation Tier"]
-        WEB["OpsCore.Web<br/>Blazor Interactive Server<br/>(Features: Dashboard, Orders, Finance, Integrations, Audit)"]
+        WEB["OpsCore.Web<br/>Blazor Interactive Server<br/>(Features: Dashboard, Orders, Finance, Vendors, Integrations, Audit)"]
     end
 
     subgraph ApiTier["API Tier"]
@@ -91,8 +91,9 @@ sequenceDiagram
 | **JWT + Refresh Token Rotation** | HS256 JWT access tokens with role policies (`Admin`, `OperationsManager`, `FinancialAnalyst`, `Operator`), SHA-256 hashed rotating refresh tokens, and **reuse-attack detection** that revokes the entire token family immediately on replay. |
 | **RFC 7807 ProblemDetails** | Native .NET 9 `IExceptionHandler` (`GlobalExceptionHandler`) + `FluentValidationActionFilter` returning standardized `application/problem+json` responses with `traceId` and semantic `errorCode`. |
 | **Monday.com & Wrike Automation** | Outbound connectors construct provider-authentic payloads (Monday.com GraphQL `create_item` mutations and Wrike v4 task payloads), sign them with `HMAC-SHA256`, record delivery latency/status, and include a built-in local simulator receiver for zero-credential end-to-end verification. |
-| **Immutable Audit & Compliance Trail** | Strictly append-only `AuditEvent` records (`erp.AuditEvents`) capture order lifecycle transitions, ACID budget allocations, logins, and refresh token replay attacks with structured JSON metadata, indexed chronological queries, and RFC 4180 CSV compliance exports. |
-| **Reactive Blazor Portal** | Modular feature folders (`Auth`, `Dashboard`, `Orders`, `Finance`, `Integrations`, `Audit`), dynamic multi-criteria filtering, inline SVG cashflow & budget visualizations, JSON metadata inspection, and RFC 4180 UTF-8 CSV & JSON report downloads. |
+| **Immutable Audit & Compliance Trail** | Strictly append-only `AuditEvent` records (`erp.AuditEvents`) capture order lifecycle transitions, ACID budget allocations, vendor cap governance events, logins, and refresh token replay attacks with structured JSON metadata, indexed chronological queries, and RFC 4180 CSV compliance exports. |
+| **Vendor Registry & Spend Cap Governance** | `erp.Vendors` registry enforces unique vendor codes/Tax IDs, `CHECK` constraints (`CommittedSpend <= AnnualContractCap`), risk ratings (`Low`, `Medium`, `High`), optimistic concurrency (`RowVersion`), real-time utilization tracking, and Finance audit logging. |
+| **Reactive Blazor Portal** | Modular feature folders (`Auth`, `Dashboard`, `Orders`, `Finance`, `Vendors`, `Integrations`, `Audit`), dynamic multi-criteria filtering, inline SVG cashflow & budget visualizations, contract utilization bars, JSON metadata inspection, and RFC 4180 UTF-8 CSV & JSON report downloads. |
 
 ---
 
@@ -206,6 +207,16 @@ All demo personas share password **`OpsAdmin2026!`**:
 | `POST` | `/api/v1/finance/departments/allocations` | `CanManageFinance` | ACID supplemental budget allocation + ledger entry |
 | `GET` | `/api/v1/finance/ledger` | Authenticated | Filterable, paginated immutable financial ledger |
 | `GET` | `/api/v1/finance/ledger/export/csv` | Authenticated | Export filtered ledger as CSV |
+
+### Vendor Registry & Contract Spend Cap Governance (`/api/v1/vendors`)
+| Method | Route | Policy | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/vendors` | Authenticated | Paginated vendor registry filtered by `search`, `riskRating`, and `isActive` |
+| `GET` | `/api/v1/vendors/{id}` | Authenticated | Retrieve vendor profile, annual contract cap, committed spend, and utilization |
+| `POST` | `/api/v1/vendors` | `CanManageFinance` | Register vendor with unique `Code` and `TaxId` + immutable `Vendor.Created` audit event |
+| `PUT` | `/api/v1/vendors/{id}` | `CanManageFinance` | Update vendor details, risk rating, active status, or annual cap (`>= CommittedSpend`) |
+| `POST` | `/api/v1/vendors/{id}/spend` | `CanManageFinance` | Record committed spend with strict annual contract cap validation (`422 ProblemDetails` on breach) |
+| `GET` | `/api/v1/vendors/export/csv` | Authenticated | Export filtered vendor registry and utilization metrics as RFC 4180 UTF-8 CSV |
 
 ### Webhooks & External Automation (`/api/v1/webhooks`)
 | Method | Route | Policy | Description |

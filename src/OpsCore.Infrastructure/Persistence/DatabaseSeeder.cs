@@ -20,6 +20,10 @@ public sealed class DatabaseSeeder(
     public static readonly Guid ManagerUserId = Guid.Parse("22222222-2222-2222-2222-222222222202");
     public static readonly Guid AnalystUserId = Guid.Parse("22222222-2222-2222-2222-222222222203");
 
+    public static readonly Guid VendorCloudId = Guid.Parse("77777777-7777-7777-7777-777777777701");
+    public static readonly Guid VendorComplianceId = Guid.Parse("77777777-7777-7777-7777-777777777702");
+    public static readonly Guid VendorLogisticsId = Guid.Parse("77777777-7777-7777-7777-777777777703");
+
     public const string DefaultDemoPassword = "OpsAdmin2026!";
 
     public async Task SeedAsync(string? simulatorBaseUrl = null, CancellationToken cancellationToken = default)
@@ -234,6 +238,41 @@ public sealed class DatabaseSeeder(
         };
 
         await dbContext.AuditEvents.AddRangeAsync(initialAuditEvents, cancellationToken);
+
+        var vendorCloud = new Vendor(
+            "VND-CLOUD-01",
+            "Stratos Cloud Infrastructure Corp.",
+            "US-94-3829104",
+            "Infrastructure",
+            VendorRiskRating.Low,
+            650_000m,
+            "contracts@stratoscloud.example",
+            VendorCloudId);
+        vendorCloud.SeedCommittedSpend(312_400m);
+
+        var vendorCompliance = new Vendor(
+            "VND-SEC-02",
+            "Aegis Sentinel Compliance Labs LLC",
+            "US-82-6194021",
+            "Compliance",
+            VendorRiskRating.Medium,
+            240_000m,
+            "billing@aegissentinel.example",
+            VendorComplianceId);
+        vendorCompliance.SeedCommittedSpend(178_500m);
+
+        var vendorLogistics = new Vendor(
+            "VND-LOG-03",
+            "Meridian Industrial Supply Partners",
+            "US-71-4058893",
+            "Equipment",
+            VendorRiskRating.High,
+            180_000m,
+            "accounts@meridiansupply.example",
+            VendorLogisticsId);
+        vendorLogistics.SeedCommittedSpend(153_000m);
+
+        await dbContext.Vendors.AddRangeAsync([vendorCloud, vendorCompliance, vendorLogistics], cancellationToken);
 
         await dbContext.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Seeded initial OpsCore enterprise dataset successfully.");

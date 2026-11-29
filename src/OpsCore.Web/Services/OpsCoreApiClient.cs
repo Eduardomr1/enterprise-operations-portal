@@ -154,6 +154,30 @@ public sealed class OpsCoreApiClient(HttpClient httpClient, AuthSessionState ses
         return GetBytesAsync($"api/v1/audit/export/csv{qs}", ct);
     }
 
+    public Task<PagedResult<VendorDto>> GetVendorsAsync(VendorFilterQuery query, CancellationToken ct = default)
+    {
+        var qs = BuildVendorQuery(query, includePaging: true);
+        return GetJsonAsync<PagedResult<VendorDto>>($"api/v1/vendors{qs}", ct);
+    }
+
+    public Task<VendorDto> GetVendorByIdAsync(Guid id, CancellationToken ct = default) =>
+        GetJsonAsync<VendorDto>($"api/v1/vendors/{id}", ct);
+
+    public Task<VendorDto> CreateVendorAsync(CreateVendorRequest request, CancellationToken ct = default) =>
+        PostJsonAsync<VendorDto>("api/v1/vendors", request, ct);
+
+    public Task<VendorDto> UpdateVendorAsync(Guid id, UpdateVendorRequest request, CancellationToken ct = default) =>
+        PutJsonAsync<VendorDto>($"api/v1/vendors/{id}", request, ct);
+
+    public Task<VendorDto> RecordVendorSpendAsync(Guid id, RecordVendorSpendRequest request, CancellationToken ct = default) =>
+        PostJsonAsync<VendorDto>($"api/v1/vendors/{id}/spend", request, ct);
+
+    public Task<byte[]> ExportVendorsCsvAsync(VendorFilterQuery query, CancellationToken ct = default)
+    {
+        var qs = BuildVendorQuery(query, includePaging: false);
+        return GetBytesAsync($"api/v1/vendors/export/csv{qs}", ct);
+    }
+
     private async Task<T> GetJsonAsync<T>(string uri, CancellationToken ct)
     {
         using var response = await SendAuthorizedAsync(HttpMethod.Get, uri, null, ct);
@@ -163,6 +187,12 @@ public sealed class OpsCoreApiClient(HttpClient httpClient, AuthSessionState ses
     private async Task<T> PostJsonAsync<T>(string uri, object payload, CancellationToken ct)
     {
         using var response = await SendAuthorizedAsync(HttpMethod.Post, uri, payload, ct);
+        return await ReadResponseAsync<T>(response, ct);
+    }
+
+    private async Task<T> PutJsonAsync<T>(string uri, object payload, CancellationToken ct)
+    {
+        using var response = await SendAuthorizedAsync(HttpMethod.Put, uri, payload, ct);
         return await ReadResponseAsync<T>(response, ct);
     }
 
@@ -319,6 +349,14 @@ public sealed class OpsCoreApiClient(HttpClient httpClient, AuthSessionState ses
             ("search", q.Search),
             ("fromUtc", q.FromUtc?.ToString("O", System.Globalization.CultureInfo.InvariantCulture)),
             ("toUtc", q.ToUtc?.ToString("O", System.Globalization.CultureInfo.InvariantCulture)),
+            ("page", includePaging ? q.Page.ToString() : null),
+            ("pageSize", includePaging ? q.PageSize.ToString() : null));
+
+    private static string BuildVendorQuery(VendorFilterQuery q, bool includePaging) =>
+        BuildQuery(
+            ("search", q.Search),
+            ("riskRating", q.RiskRating?.ToString()),
+            ("isActive", q.IsActive.HasValue ? (q.IsActive.Value ? "true" : "false") : null),
             ("page", includePaging ? q.Page.ToString() : null),
             ("pageSize", includePaging ? q.PageSize.ToString() : null));
 

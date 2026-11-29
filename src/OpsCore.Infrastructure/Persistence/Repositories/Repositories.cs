@@ -410,3 +410,76 @@ public sealed class AuditRepository(OpsCoreDbContext dbContext) : IAuditReposito
         return q;
     }
 }
+
+public sealed class VendorRepository(OpsCoreDbContext dbContext) : IVendorRepository
+{
+    public Task<Vendor?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        dbContext.Vendors.FirstOrDefaultAsync(v => v.Id == id, cancellationToken);
+
+    public Task<Vendor?> GetByCodeAsync(string code, CancellationToken cancellationToken = default)
+    {
+        var normalized = code.Trim().ToUpperInvariant();
+        return dbContext.Vendors.FirstOrDefaultAsync(v => v.Code == normalized, cancellationToken);
+    }
+
+    public Task<Vendor?> GetByTaxIdAsync(string taxId, CancellationToken cancellationToken = default)
+    {
+        var normalized = taxId.Trim().ToUpperInvariant();
+        return dbContext.Vendors.FirstOrDefaultAsync(v => v.TaxId == normalized, cancellationToken);
+    }
+
+    public async Task<PagedResult<Vendor>> GetPagedAsync(VendorFilterQuery query, CancellationToken cancellationToken = default)
+    {
+        var filtered = ApplyFilters(query);
+        var total = await filtered.CountAsync(cancellationToken);
+
+        var items = await filtered
+            .OrderByDescending(v => v.IsActive)
+            .ThenBy(v => v.Code)
+            .Skip((query.Page - 1) * query.PageSize)
+            .Take(query.PageSize)
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<Vendor>(items, total, query.Page, query.PageSize);
+    }
+
+    public async Task<IReadOnlyList<Vendor>> GetForExportAsync(VendorFilterQuery query, CancellationToken cancellationToken = default)
+    {
+        return await ApplyFilters(query)
+            .OrderByDescending(v => v.IsActive)
+            .ThenBy(v => v.Code)
+            .Take(5000)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task AddAsync(Vendor vendor, CancellationToken cancellationToken = default) =>
+        await dbContext.Vendors.AddAsync(vendor, cancellationToken);
+
+    private IQueryable<Vendor> ApplyFilters(VendorFilterQuery query)
+    {
+        var q = dbContext.Vendors.AsNoTracking().AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim().ToLowerInvariant();
+            q = q.Where(v =>
+                v.Code.ToLower().Contains(term) ||
+                v.LegalName.ToLower().Contains(term) ||
+                v.TaxId.ToLower().Contains(term) ||
+                v.Category.ToLower().Contains(term) ||
+                v.ContactEmail.ToLower().Contains(term));
+        }
+
+        if (query.RiskRating.HasValue)
+        {
+            q = q.Where(v => v.RiskRating == query.RiskRating.Value);
+        }
+
+        if (query.IsActive.HasValue)
+        {
+            q = q.Where(v => v.IsActive == query.IsActive.Value);
+        }
+
+        return q;
+    }
+}

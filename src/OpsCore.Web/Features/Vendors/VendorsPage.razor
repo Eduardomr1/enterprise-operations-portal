@@ -1,0 +1,569 @@
+@page "/vendors"
+@using System.Globalization
+@inject OpsCoreApiClient Api
+@inject AuthSessionState Session
+@inject FileDownloadService Downloads
+@inject NavigationManager Navigation
+
+@if (!Session.IsAuthenticated)
+{
+  <div class="card">Redirecting to sign-in...</div>
+}
+else
+{
+  <div class="page-header">
+    <div>
+      <h1>Vendor Registry &amp; Contract Spend Cap Governance</h1>
+      <p class="page-subtitle">Enforce annual vendor spend ceilings, monitor contract utilization thresholds, and maintain immutable finance audit trails.</p>
+    </div>
+    <div class="toolbar" style="margin-bottom:0;">
+      <button class="btn btn-secondary" @onclick="ExportCsvAsync">Export Vendors CSV</button>
+      @if (Session.CanManageFinance)
+      {
+        <button class="btn btn-primary" @onclick="OpenCreateModal">+ Register Vendor</button>
+      }
+    </div>
+  </div>
+
+  <ProblemBanner ErrorMessage="@_error" SuccessMessage="@_success" OnDismiss="ClearMessages" />
+
+  @if (_pagedVendors is not null)
+  {
+    var visibleItems = _pagedVendors.Items;
+    var totalCap = visibleItems.Sum(v => v.AnnualContractCap);
+    var totalCommitted = visibleItems.Sum(v => v.CommittedSpend);
+    var totalRemaining = visibleItems.Sum(v => v.RemainingCap);
+    var highRiskCount = visibleItems.Count(v => v.RiskRating == "High");
+
+    <section class="kpi-grid">
+      <div class="card">
+        <div class="card-title">Registered Vendors</div>
+        <div class="kpi-value">@_pagedVendors.TotalCount</div>
+        <div class="kpi-meta">@highRiskCount high-risk vendor(s) on current page</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Visible Contract Caps</div>
+        <div class="kpi-value">@totalCap.ToString("C0")</div>
+        <div class="kpi-meta">Combined annual contract ceiling</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Committed Spend</div>
+        <div class="kpi-value">@totalCommitted.ToString("C0")</div>
+        <div class="kpi-meta">@(totalCap > 0m ? $"{Math.Round(totalCommitted / totalCap * 100m, 1):F1}% of visible caps" : "No active caps")</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Remaining Headroom</div>
+        <div class="kpi-value" style="color:var(--success);">@totalRemaining.ToString("C0")</div>
+        <div class="kpi-meta">Available spend before cap enforcement</div>
+      </div>
+    </section>
+  }
+
+  <div class="card" style="margin-bottom:18px;">
+    <div class="toolbar" style="margin-bottom:0;">
+      <input class="input" style="min-width:240px;" placeholder="Search code, legal name, tax ID, category..." @bind="_filter.Search" />
+
+      <select class="select" @bind="_selectedRisk">
+        <option value="">All Risk Ratings</option>
+        @foreach (var risk in Enum.GetValues<VendorRiskRating>())
+        {
+          <option value="@risk">@risk Risk</option>
+        }
+      </select>
+
+      <select class="select" @bind="_selectedStatus">
+        <option value="">All Statuses</option>
+        <option value="true">Active Only</option>
+        <option value="false">Inactive Only</option>
+      </select>
+
+      <button class="btn btn-primary btn-sm" @onclick="ApplyFiltersAsync">Apply Filters</button>
+      <button class="btn btn-secondary btn-sm" @onclick="ResetFiltersAsync">Reset</button>
+    </div>
+  </div>
+
+  <div class="card">
+    @if (_pagedVendors is null)
+    {
+      <div>Loading vendor registry...</div>
+    }
+    else if (_pagedVendors.Items.Count == 0)
+    {
+      <div>No vendors matched your current filter criteria.</div>
+    }
+    else
+    {
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Vendor / Tax ID</th>
+              <th>Category</th>
+              <th>Risk</th>
+              <th>Annual Cap</th>
+              <th>Committed</th>
+              <th>Remaining</th>
+              <th style="min-width:170px;">Cap Utilization</th>
+              <th>Status</th>
+              @if (Session.CanManageFinance)
+              {
+                <th>Actions</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @foreach (var vendor in _pagedVendors.Items)
+            {
+              var clampedPct = Math.Clamp(vendor.CapUtilizationPercentage, 0m, 100m);
+              var barColor = ResolveUtilizationBarColor(vendor.CapUtilizationPercentage);
+              <tr>
+                <td><code>@vendor.Code</code></td>
+                <td>
+                  <div><strong>@vendor.LegalName</strong></div>
+                  <div style="font-size:11px;color:#64748b;">@vendor.TaxId &bull; @vendor.ContactEmail</div>
+                </td>
+                <td>@vendor.Category</td>
+                <td><span class="badge @ResolveRiskBadgeClass(vendor.RiskRating)">@vendor.RiskRating</span></td>
+                <td>@vendor.AnnualContractCap.ToString("C2")</td>
+                <td><strong>@vendor.CommittedSpend.ToString("C2")</strong></td>
+                <td>@vendor.RemainingCap.ToString("C2")</td>
+                <td>
+                  <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+                    <strong>@vendor.CapUtilizationPercentage.ToString("F1")%</strong>
+                    <span style="color:#64748b;">cap used</span>
+                  </div>
+                  <div class="progress-track">
+                    <div style="width:@clampedPct.ToString("F2", CultureInfo.InvariantCulture)%;background:@barColor;height:100%;"></div>
+                  </div>
+                </td>
+                <td>
+                  <span class="badge @(vendor.IsActive ? "badge-green" : "badge-slate")">
+                    @(vendor.IsActive ? "Active" : "Inactive")
+                  </span>
+                </td>
+                @if (Session.CanManageFinance)
+                {
+                  <td style="white-space:nowrap;">
+                    <div style="display:flex;gap:6px;">
+                      <button class="btn btn-primary btn-sm" disabled="@(!vendor.IsActive)" @onclick="() => OpenSpendModal(vendor)">Record Spend</button>
+                      <button class="btn btn-secondary btn-sm" @onclick="() => OpenEditModal(vendor)">Edit</button>
+                    </div>
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:13px;color:#475569;">
+        <span>Showing @_pagedVendors.Items.Count of @_pagedVendors.TotalCount vendors (Page @_pagedVendors.Page of @Math.Max(1, _pagedVendors.TotalPages))</span>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-secondary btn-sm" disabled="@(!_pagedVendors.HasPreviousPage)" @onclick="PreviousPageAsync">Previous</button>
+          <button class="btn btn-secondary btn-sm" disabled="@(!_pagedVendors.HasNextPage)" @onclick="NextPageAsync">Next</button>
+        </div>
+      </div>
+    }
+  </div>
+
+  @if (_showCreateModal)
+  {
+    <div class="modal-backdrop">
+      <div class="modal-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <h2 style="margin:0;">Register Enterprise Vendor</h2>
+          <button class="btn btn-secondary btn-sm" @onclick="() => _showCreateModal = false">Close</button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px;">
+          <div class="form-group">
+            <label>Vendor Code</label>
+            <input class="input" @bind="_newCode" placeholder="e.g. VND-DATA-04" />
+          </div>
+          <div class="form-group">
+            <label>Tax ID</label>
+            <input class="input" @bind="_newTaxId" placeholder="e.g. US-88-5102944" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Legal Name</label>
+          <input class="input" @bind="_newLegalName" placeholder="e.g. Horizon Telemetry Systems Inc." />
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px;">
+          <div class="form-group">
+            <label>Category</label>
+            <input class="input" @bind="_newCategory" placeholder="e.g. Infrastructure, Software, Compliance" />
+          </div>
+          <div class="form-group">
+            <label>Risk Rating</label>
+            <select class="select" @bind="_newRiskRating">
+              @foreach (var risk in Enum.GetValues<VendorRiskRating>())
+              {
+                <option value="@risk">@risk</option>
+              }
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Annual Contract Cap (USD)</label>
+            <input class="input" type="number" step="100" @bind="_newAnnualContractCap" />
+          </div>
+          <div class="form-group">
+            <label>Contact Email</label>
+            <input class="input" type="email" @bind="_newContactEmail" placeholder="contracts@vendor.example" />
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px;">
+          <button class="btn btn-secondary" @onclick="() => _showCreateModal = false">Cancel</button>
+          <button class="btn btn-primary" @onclick="CreateVendorAsync">Create Vendor</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (_spendTarget is not null)
+  {
+    <div class="modal-backdrop">
+      <div class="modal-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <div>
+            <span class="badge badge-blue">@_spendTarget.Code</span>
+            <h2 style="margin:6px 0 0;">Record Committed Spend</h2>
+            <div style="font-size:12px;color:#64748b;">@_spendTarget.LegalName</div>
+          </div>
+          <button class="btn btn-secondary btn-sm" @onclick="() => _spendTarget = null">Close</button>
+        </div>
+
+        <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px;">
+          <div>
+            <div style="font-size:11px;color:#64748b;">ANNUAL CAP</div>
+            <strong>@_spendTarget.AnnualContractCap.ToString("C2")</strong>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#64748b;">COMMITTED</div>
+            <strong>@_spendTarget.CommittedSpend.ToString("C2")</strong>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#64748b;">REMAINING HEADROOM</div>
+            <strong style="color:var(--success);">@_spendTarget.RemainingCap.ToString("C2")</strong>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px;">
+          <div class="form-group">
+            <label>Spend Amount (USD)</label>
+            <input class="input" type="number" step="0.01" @bind="_spendAmount" />
+          </div>
+          <div class="form-group">
+            <label>Reference Code (PO / Contract #)</label>
+            <input class="input" @bind="_spendReference" placeholder="e.g. PO-2026-4410" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Governance Notes (Optional)</label>
+          <textarea class="input" rows="2" @bind="_spendNotes" placeholder="Contract milestone or order commitment reference..."></textarea>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px;">
+          <button class="btn btn-secondary" @onclick="() => _spendTarget = null">Cancel</button>
+          <button class="btn btn-primary" @onclick="RecordSpendAsync">Post Spend Commitment</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (_editTarget is not null)
+  {
+    <div class="modal-backdrop">
+      <div class="modal-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <div>
+            <span class="badge badge-slate">@_editTarget.Code</span>
+            <h2 style="margin:6px 0 0;">Edit Vendor Governance Profile</h2>
+          </div>
+          <button class="btn btn-secondary btn-sm" @onclick="() => _editTarget = null">Close</button>
+        </div>
+
+        <div class="form-group">
+          <label>Legal Name</label>
+          <input class="input" @bind="_editLegalName" />
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px;">
+          <div class="form-group">
+            <label>Category</label>
+            <input class="input" @bind="_editCategory" />
+          </div>
+          <div class="form-group">
+            <label>Risk Rating</label>
+            <select class="select" @bind="_editRiskRating">
+              @foreach (var risk in Enum.GetValues<VendorRiskRating>())
+              {
+                <option value="@risk">@risk</option>
+              }
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Annual Contract Cap (USD)</label>
+            <input class="input" type="number" step="100" @bind="_editAnnualContractCap" />
+          </div>
+          <div class="form-group">
+            <label>Contact Email</label>
+            <input class="input" type="email" @bind="_editContactEmail" />
+          </div>
+        </div>
+
+        <label style="display:flex;align-items:center;gap:8px;margin-bottom:16px;">
+          <input type="checkbox" @bind="_editIsActive" /> Vendor active for spend commitments
+        </label>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button class="btn btn-secondary" @onclick="() => _editTarget = null">Cancel</button>
+          <button class="btn btn-primary" @onclick="UpdateVendorAsync">Save Changes</button>
+        </div>
+      </div>
+    </div>
+  }
+}
+
+@code {
+  private readonly VendorFilterQuery _filter = new() { Page = 1, PageSize = 20 };
+  private PagedResult<VendorDto>? _pagedVendors;
+
+  private string _selectedRisk = string.Empty;
+  private string _selectedStatus = string.Empty;
+  private string? _error;
+  private string? _success;
+
+  private bool _showCreateModal;
+  private string _newCode = string.Empty;
+  private string _newLegalName = string.Empty;
+  private string _newTaxId = string.Empty;
+  private string _newCategory = "Infrastructure";
+  private VendorRiskRating _newRiskRating = VendorRiskRating.Low;
+  private decimal _newAnnualContractCap = 250_000m;
+  private string _newContactEmail = string.Empty;
+
+  private VendorDto? _spendTarget;
+  private decimal _spendAmount = 10_000m;
+  private string _spendReference = string.Empty;
+  private string _spendNotes = string.Empty;
+
+  private VendorDto? _editTarget;
+  private string _editLegalName = string.Empty;
+  private string _editCategory = string.Empty;
+  private VendorRiskRating _editRiskRating = VendorRiskRating.Low;
+  private decimal _editAnnualContractCap;
+  private string _editContactEmail = string.Empty;
+  private bool _editIsActive = true;
+
+  protected override async Task OnInitializedAsync()
+  {
+    if (!Session.IsAuthenticated)
+    {
+      Navigation.NavigateTo("/login");
+      return;
+    }
+
+    await LoadVendorsAsync();
+  }
+
+  private void SyncFilterInputs()
+  {
+    _filter.RiskRating = Enum.TryParse<VendorRiskRating>(_selectedRisk, out var risk) ? risk : null;
+    _filter.IsActive = bool.TryParse(_selectedStatus, out var active) ? active : null;
+  }
+
+  private async Task ApplyFiltersAsync()
+  {
+    _filter.Page = 1;
+    await LoadVendorsAsync();
+  }
+
+  private async Task ResetFiltersAsync()
+  {
+    _filter.Search = null;
+    _selectedRisk = string.Empty;
+    _selectedStatus = string.Empty;
+    _filter.Page = 1;
+    await LoadVendorsAsync();
+  }
+
+  private async Task LoadVendorsAsync()
+  {
+    _error = null;
+    try
+    {
+      SyncFilterInputs();
+      _pagedVendors = await Api.GetVendorsAsync(_filter);
+    }
+    catch (Exception ex)
+    {
+      _error = ex.Message;
+    }
+  }
+
+  private async Task PreviousPageAsync()
+  {
+    _filter.Page = Math.Max(1, _filter.Page - 1);
+    await LoadVendorsAsync();
+  }
+
+  private async Task NextPageAsync()
+  {
+    _filter.Page++;
+    await LoadVendorsAsync();
+  }
+
+  private void OpenCreateModal()
+  {
+    ClearMessages();
+    _newCode = string.Empty;
+    _newLegalName = string.Empty;
+    _newTaxId = string.Empty;
+    _newCategory = "Infrastructure";
+    _newRiskRating = VendorRiskRating.Low;
+    _newAnnualContractCap = 250_000m;
+    _newContactEmail = string.Empty;
+    _showCreateModal = true;
+  }
+
+  private async Task CreateVendorAsync()
+  {
+    ClearMessages();
+    try
+    {
+      var request = new CreateVendorRequest(
+        _newCode,
+        _newLegalName,
+        _newTaxId,
+        _newCategory,
+        _newRiskRating,
+        _newAnnualContractCap,
+        _newContactEmail);
+
+      var created = await Api.CreateVendorAsync(request);
+      _showCreateModal = false;
+      _success = $"Registered vendor {created.Code} ({created.LegalName}) with annual cap {created.AnnualContractCap:C2}.";
+      await LoadVendorsAsync();
+    }
+    catch (Exception ex)
+    {
+      _error = ex.Message;
+    }
+  }
+
+  private void OpenSpendModal(VendorDto vendor)
+  {
+    ClearMessages();
+    _spendTarget = vendor;
+    _spendAmount = Math.Min(10_000m, vendor.RemainingCap > 0m ? vendor.RemainingCap : 10_000m);
+    _spendReference = $"PO-{DateTime.UtcNow:yyyyMMdd}-01";
+    _spendNotes = string.Empty;
+  }
+
+  private async Task RecordSpendAsync()
+  {
+    if (_spendTarget is null)
+    {
+      return;
+    }
+
+    ClearMessages();
+    try
+    {
+      var updated = await Api.RecordVendorSpendAsync(
+        _spendTarget.Id,
+        new RecordVendorSpendRequest(_spendAmount, _spendReference, _spendNotes));
+      _spendTarget = null;
+      _success = $"Recorded {_spendAmount:C2} committed spend for {updated.Code}. Remaining cap: {updated.RemainingCap:C2} ({updated.CapUtilizationPercentage:F1}% utilized).";
+      await LoadVendorsAsync();
+    }
+    catch (Exception ex)
+    {
+      _error = ex.Message;
+    }
+  }
+
+  private void OpenEditModal(VendorDto vendor)
+  {
+    ClearMessages();
+    _editTarget = vendor;
+    _editLegalName = vendor.LegalName;
+    _editCategory = vendor.Category;
+    _editRiskRating = Enum.TryParse<VendorRiskRating>(vendor.RiskRating, out var parsed) ? parsed : VendorRiskRating.Medium;
+    _editAnnualContractCap = vendor.AnnualContractCap;
+    _editContactEmail = vendor.ContactEmail;
+    _editIsActive = vendor.IsActive;
+  }
+
+  private async Task UpdateVendorAsync()
+  {
+    if (_editTarget is null)
+    {
+      return;
+    }
+
+    ClearMessages();
+    try
+    {
+      var request = new UpdateVendorRequest(
+        _editLegalName,
+        _editCategory,
+        _editRiskRating,
+        _editAnnualContractCap,
+        _editContactEmail,
+        _editIsActive);
+
+      var updated = await Api.UpdateVendorAsync(_editTarget.Id, request);
+      _editTarget = null;
+      _success = $"Updated vendor {updated.Code} ({updated.LegalName}).";
+      await LoadVendorsAsync();
+    }
+    catch (Exception ex)
+    {
+      _error = ex.Message;
+    }
+  }
+
+  private async Task ExportCsvAsync()
+  {
+    ClearMessages();
+    try
+    {
+      SyncFilterInputs();
+      var bytes = await Api.ExportVendorsCsvAsync(_filter);
+      await Downloads.DownloadBytesAsync($"opscore-vendors-{DateTime.UtcNow:yyyyMMdd-HHmm}.csv", "text/csv;charset=utf-8", bytes);
+      _success = "Vendor registry CSV exported successfully.";
+    }
+    catch (Exception ex)
+    {
+      _error = ex.Message;
+    }
+  }
+
+  private static string ResolveRiskBadgeClass(string riskRating) => riskRating switch
+  {
+    "Low" => "badge-green",
+    "Medium" => "badge-amber",
+    "High" => "badge-red",
+    _ => "badge-slate"
+  };
+
+  private static string ResolveUtilizationBarColor(decimal utilizationPct) => utilizationPct switch
+  {
+    >= 90m => "var(--danger)",
+    >= 75m => "var(--warning)",
+    _ => "var(--accent)"
+  };
+
+  private void ClearMessages()
+  {
+    _error = null;
+    _success = null;
+  }
+}

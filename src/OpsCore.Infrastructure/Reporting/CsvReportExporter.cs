@@ -86,6 +86,32 @@ public sealed class CsvReportExporter : IReportExporter
         return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
     }
 
+    public byte[] ExportVendorsCsv(IEnumerable<VendorDto> vendors)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("Code,LegalName,TaxId,Category,RiskRating,AnnualContractCap,CommittedSpend,RemainingCap,CapUtilizationPercentage,ContactEmail,IsActive,CreatedAtUtc");
+
+        foreach (var v in vendors)
+        {
+            sb.AppendJoin(',',
+                Escape(v.Code),
+                Escape(v.LegalName),
+                Escape(v.TaxId),
+                Escape(v.Category),
+                Escape(v.RiskRating),
+                v.AnnualContractCap.ToString("F2", CultureInfo.InvariantCulture),
+                v.CommittedSpend.ToString("F2", CultureInfo.InvariantCulture),
+                v.RemainingCap.ToString("F2", CultureInfo.InvariantCulture),
+                v.CapUtilizationPercentage.ToString("F2", CultureInfo.InvariantCulture),
+                Escape(v.ContactEmail),
+                v.IsActive ? "true" : "false",
+                v.CreatedAtUtc.ToString("O", CultureInfo.InvariantCulture));
+            sb.AppendLine();
+        }
+
+        return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+    }
+
     public static string Escape(string value)
     {
         if (string.IsNullOrEmpty(value))

@@ -14,6 +14,7 @@ public sealed class OpsCoreDbContext(DbContextOptions<OpsCoreDbContext> options)
     public DbSet<WebhookSubscription> WebhookSubscriptions => Set<WebhookSubscription>();
     public DbSet<WebhookDeliveryLog> WebhookDeliveryLogs => Set<WebhookDeliveryLog>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<Vendor> Vendors => Set<Vendor>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -29,6 +30,7 @@ public sealed class OpsCoreDbContext(DbContextOptions<OpsCoreDbContext> options)
         ConfigureWebhookSubscription(modelBuilder, isSqlServer);
         ConfigureWebhookDeliveryLog(modelBuilder, isSqlServer);
         ConfigureAuditEvent(modelBuilder, isSqlServer);
+        ConfigureVendor(modelBuilder, isSqlServer);
     }
 
     private static void ConfigureDepartment(ModelBuilder modelBuilder, bool isSqlServer)
@@ -298,5 +300,37 @@ public sealed class OpsCoreDbContext(DbContextOptions<OpsCoreDbContext> options)
         entity.HasIndex(x => new { x.OccurredAtUtc, x.Category })
             .HasDatabaseName("IX_AuditEvents_Occurred_Category")
             .IsDescending(true, false);
+    }
+
+    private static void ConfigureVendor(ModelBuilder modelBuilder, bool isSqlServer)
+    {
+        var entity = modelBuilder.Entity<Vendor>();
+        if (isSqlServer)
+        {
+            entity.ToTable("Vendors", "erp");
+            entity.Property(x => x.RowVersion).IsRowVersion();
+        }
+        else
+        {
+            entity.ToTable("Vendors");
+            entity.Ignore(x => x.RowVersion);
+        }
+
+        entity.HasKey(x => x.Id);
+        entity.Property(x => x.Code).HasMaxLength(24).IsRequired();
+        entity.Property(x => x.LegalName).HasMaxLength(160).IsRequired();
+        entity.Property(x => x.TaxId).HasMaxLength(40).IsRequired();
+        entity.Property(x => x.Category).HasMaxLength(60).IsRequired();
+        entity.Property(x => x.RiskRating).HasConversion<string>().HasMaxLength(20).IsRequired();
+        entity.Property(x => x.AnnualContractCap).HasPrecision(18, 2);
+        entity.Property(x => x.CommittedSpend).HasPrecision(18, 2);
+        entity.Property(x => x.ContactEmail).HasMaxLength(256).IsRequired();
+        entity.Ignore(x => x.RemainingCap);
+        entity.Ignore(x => x.CapUtilizationPercentage);
+
+        entity.HasIndex(x => x.Code).IsUnique();
+        entity.HasIndex(x => x.TaxId).IsUnique();
+        entity.HasIndex(x => new { x.IsActive, x.RiskRating, x.Code })
+            .HasDatabaseName("IX_Vendors_Active_Risk");
     }
 }
