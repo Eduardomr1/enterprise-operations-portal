@@ -294,4 +294,120 @@ public sealed class ApiWorkflowIntegrationTests(OpsCoreWebAppFactory factory) : 
         csvText.Should().Contain(createdOrder.OrderNumber);
         csvText.Should().Contain("Auth.TokenReuseDetected");
     }
+
+    [Fact]
+    public async Task VendorGovernance_CreateRecordSpendCapViolationAuditTrailAndCsvExport_WorkEndToEnd()
+    {
+        // 1. Vendor endpoints require authentication
+        var anonClient = factory.CreateClient();
+        var unauthResp = await anonClient.GetAsync("/api/v1/vendors");
+        unauthResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // 2. Role policy: OperationsManager cannot create vendors (requires CanManageFinance)
+        var (managerClient, _) = await CreateAuthenticatedClientAsync("ops.manager@opscore.local");
+        var forbiddenResp = await managerClient.PostAsJsonAsync("/api/v1/vendors", new CreateVendorRequest(
+            "VND-DENIED-01",
+            "Unauthorized Creation Corp",
+            "US-00-000001",
+            "Software",
+            VendorRiskRating.Low,
+            50_000m,
+            "ops@denied.example"), JsonOptions);
+        forbiddenResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // 3. Authenticate as Admin and register a new vendor with $100,000 annual contract cap
+        var (client, _) = await CreateAuthenticatedClientAsync();
+        var vendorCode = $"VND-GOV-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+        var taxId = $"US-99-{Guid.NewGuid().ToString("N")[..7].ToUpperInvariant()}";
+
+        var createReq = new CreateVendorRequest(
+            vendorCode,
+            "Vector Enterprise Storage LLC",
+            taxId,
+            "Infrastructure",
+            VendorRiskRating.Medium,
+            100_000m,
+            "contracts@vectorstorage.example");
+
+        var createResp = await client.PostAsJsonAsync("/api/v1/vendors", createReq, JsonOptions);
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = await createResp.Content.ReadFromJsonAsync<VendorDto>(JsonOptions);
+        created.Should().NotBeNull();
+        created!.Code.Should().Be(vendorCode);
+        created.AnnualContractCap.Should().Be(100_000m);
+        created.CommittedSpend.Should().Be(0m);
+        created.RemainingCap.Should().Be(100_000m);
+        created.CapUtilizationPercentage.Should().Be(0m);
+
+        // 4. Update vendor metadata via PUT /api/v1/vendors/{id}
+        var updateReq = new UpdateVendorRequest(
+            "Vector Enterprise Cloud Storage LLC",
+            "Cloud Infrastructure",
+            VendorRiskRating.Low,
+            100_000m,
+            "billing@vectorstorage.example",
+            true);
+        var updateResp = await client.PutAsJsonAsync($"/api/v1/vendors/{created.Id}", updateReq, JsonOptions);
+        updateResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var updated = await updateResp.Content.ReadFromJsonAsync<VendorDto>(JsonOptions);
+        updated!.LegalName.Should().Be("Vector Enterprise Cloud Storage LLC");
+        updated.RiskRating.Should().Be("Low");
+
+        // 5. Record committed spend of $65,000 within annual contract cap
+        var spendResp = await client.PostAsJsonAsync(
+            $"/api/v1/vendors/{created.Id}/spend",
+            new RecordVendorSpendRequest(65_000m, "PO-2026-9101", "Q4 regional storage expansion"),
+            JsonOptions);
+        spendResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var afterSpend = await spendResp.Content.ReadFromJsonAsync<VendorDto>(JsonOptions);
+        afterSpend!.CommittedSpend.Should().Be(65_000m);
+        afterSpend.RemainingCap.Should().Be(35_000m);
+        afterSpend.CapUtilizationPercentage.Should().Be(65.00m);
+
+        // 6. Attempt to exceed annual contract cap ($65,000 + $40,000 > $100,000) -> 422 ProblemDetails
+        var overCapResp = await client.PostAsJsonAsync(
+            $"/api/v1/vendors/{created.Id}/spend",
+            new RecordVendorSpendRequest(40_000m, "PO-2026-9102", "Exceeds annual contract ceiling"),
+            JsonOptions);
+        overCapResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        overCapResp.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+
+        var problem = await overCapResp.Content.ReadFromJsonAsync<ProblemDetails>(JsonOptions);
+        problem!.Extensions["errorCode"]!.ToString().Should().Be("vendor.contract_cap_exceeded");
+
+        // Confirm committed spend was NOT modified on failed cap check
+        var reloaded = await client.GetFromJsonAsync<VendorDto>($"/api/v1/vendors/{created.Id}", JsonOptions);
+        reloaded!.CommittedSpend.Should().Be(65_000m);
+        reloaded.RemainingCap.Should().Be(35_000m);
+
+        // 7. Verify immutable Finance audit trail recorded Vendor.Created, Vendor.Updated, and Vendor.SpendRecorded
+        var auditFeed = await client.GetFromJsonAsync<PagedResult<AuditEventDto>>(
+            $"/api/v1/audit?category=Finance&entityType=Vendor&search={Uri.EscapeDataString(vendorCode)}",
+            JsonOptions);
+        auditFeed.Should().NotBeNull();
+        auditFeed!.Items.Select(a => a.Action).Should().Contain(["Vendor.Created", "Vendor.Updated", "Vendor.SpendRecorded"]);
+
+        var spendAudit = auditFeed.Items.Single(a => a.Action == "Vendor.SpendRecorded");
+        spendAudit.EntityId.Should().Be(created.Id.ToString());
+        spendAudit.ActorEmail.Should().Be("admin@opscore.local");
+        using (var metaDoc = JsonDocument.Parse(spendAudit.MetadataJson))
+        {
+            metaDoc.RootElement.GetProperty("referenceCode").GetString().Should().Be("PO-2026-9101");
+            metaDoc.RootElement.GetProperty("amount").GetDecimal().Should().Be(65_000m);
+            metaDoc.RootElement.GetProperty("remainingCap").GetDecimal().Should().Be(35_000m);
+        }
+
+        // 8. Verify CSV export returns UTF-8 BOM, headers, seeded vendors, and newly created vendor
+        var csvResp = await client.GetAsync("/api/v1/vendors/export/csv");
+        csvResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        csvResp.Content.Headers.ContentType!.MediaType.Should().Be("text/csv");
+
+        var csvBytes = await csvResp.Content.ReadAsByteArrayAsync();
+        csvBytes.Take(3).Should().Equal(Encoding.UTF8.GetPreamble());
+        var csvText = Encoding.UTF8.GetString(csvBytes.Skip(3).ToArray());
+        csvText.Should().StartWith("Code,LegalName,TaxId,Category,RiskRating,AnnualContractCap,CommittedSpend,RemainingCap,CapUtilizationPercentage,ContactEmail,IsActive,CreatedAtUtc");
+        csvText.Should().Contain(vendorCode);
+        csvText.Should().Contain("VND-CLOUD-01");
+        csvText.Should().Contain("65000.00,35000.00,65.00");
+    }
 }
