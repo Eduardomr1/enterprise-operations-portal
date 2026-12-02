@@ -50,4 +50,5 @@ public interface IReportExporter
     byte[] ExportLedgerCsv(IEnumerable<FinancialLedgerEntryDto> entries);
     byte[] ExportAuditCsv(IEnumerable<AuditEventDto> events);
     byte[] ExportVendorsCsv(IEnumerable<VendorDto> vendors);
+    byte[] ExportForecastCsv(PortfolioForecastReportDto report);
 }
