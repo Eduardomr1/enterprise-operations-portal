@@ -112,6 +112,35 @@ public sealed class CsvReportExporter : IReportExporter
         return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
     }
 
+    public byte[] ExportForecastCsv(PortfolioForecastReportDto report)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("FiscalYear,ElapsedMonths,Code,DepartmentName,CostCenterCode,AnnualBudget,SpentAmount,ReservedAmount,YtdConsumedAmount,MonthlyBurnRate,ProjectedYearEndSpend,ProjectedVariance,ProjectedUtilizationPct,RunwayMonthsRemaining,RiskLevel");
+
+        foreach (var d in report.Departments)
+        {
+            sb.AppendJoin(',',
+                report.FiscalYear.ToString(CultureInfo.InvariantCulture),
+                report.ElapsedMonths.ToString(CultureInfo.InvariantCulture),
+                Escape(d.Code),
+                Escape(d.Name),
+                Escape(d.CostCenterCode),
+                d.AnnualBudget.ToString("F2", CultureInfo.InvariantCulture),
+                d.SpentAmount.ToString("F2", CultureInfo.InvariantCulture),
+                d.ReservedAmount.ToString("F2", CultureInfo.InvariantCulture),
+                d.YtdConsumedAmount.ToString("F2", CultureInfo.InvariantCulture),
+                d.MonthlyBurnRate.ToString("F2", CultureInfo.InvariantCulture),
+                d.ProjectedYearEndSpend.ToString("F2", CultureInfo.InvariantCulture),
+                d.ProjectedVariance.ToString("F2", CultureInfo.InvariantCulture),
+                d.ProjectedUtilizationPct.ToString("F2", CultureInfo.InvariantCulture),
+                d.RunwayMonthsRemaining?.ToString("F1", CultureInfo.InvariantCulture) ?? "N/A",
+                Escape(d.RiskLevel));
+            sb.AppendLine();
+        }
+
+        return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+    }
+
     public static string Escape(string value)
     {
         if (string.IsNullOrEmpty(value))
