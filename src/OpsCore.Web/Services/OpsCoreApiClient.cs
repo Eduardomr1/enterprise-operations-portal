@@ -178,6 +178,22 @@ public sealed class OpsCoreApiClient(HttpClient httpClient, AuthSessionState ses
         return GetBytesAsync($"api/v1/vendors/export/csv{qs}", ct);
     }
 
+    public Task<PortfolioForecastReportDto> GetPortfolioForecastAsync(int? fiscalYear = null, int? elapsedMonths = null, CancellationToken ct = default)
+    {
+        var qs = BuildQuery(
+            ("fiscalYear", fiscalYear?.ToString()),
+            ("elapsedMonths", elapsedMonths?.ToString()));
+        return GetJsonAsync<PortfolioForecastReportDto>($"api/v1/forecast/portfolio{qs}", ct);
+    }
+
+    public Task<byte[]> ExportForecastCsvAsync(int? fiscalYear = null, int? elapsedMonths = null, CancellationToken ct = default)
+    {
+        var qs = BuildQuery(
+            ("fiscalYear", fiscalYear?.ToString()),
+            ("elapsedMonths", elapsedMonths?.ToString()));
+        return GetBytesAsync($"api/v1/forecast/export/csv{qs}", ct);
+    }
+
     private async Task<T> GetJsonAsync<T>(string uri, CancellationToken ct)
     {
         using var response = await SendAuthorizedAsync(HttpMethod.Get, uri, null, ct);

@@ -1,0 +1,157 @@
+@page "/forecast"
+@inject OpsCoreApiClient Api
+@inject AuthSessionState Session
+@inject FileDownloadService Downloads
+@inject NavigationManager Navigation
+
+@if (!Session.IsAuthenticated)
+{
+    <div class="card">Redirecting to sign-in...</div>
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>Executive Budget Forecast &amp; Burn-Rate Analytics</h1>
+            <p class="page-subtitle">Annualized spend projections, variance alerts, and runway analysis across active cost centers.</p>
+        </div>
+        <div class="toolbar" style="margin-bottom:0;">
+            <select class="select" @bind="_elapsedMonths" @bind:after="LoadForecastAsync">
+                @for (var m = 1; m <= 12; m++)
+                {
+                    <option value="@m">Elapsed Months: @m / 12</option>
+                }
+            </select>
+            <button class="btn btn-secondary" @onclick="LoadForecastAsync">Recalculate</button>
+            <button class="btn btn-primary" disabled="@(_report is null)" @onclick="ExportCsvAsync">Export Forecast CSV</button>
+        </div>
+    </div>
+
+    <ProblemBanner ErrorMessage="@_error" OnDismiss="() => _error = null" />
+
+    @if (_report is null)
+    {
+        <div class="card">Computing burn-rate forecast...</div>
+    }
+    else
+    {
+        <section class="kpi-grid">
+            <div class="card">
+                <div class="card-title">Annual Budget Envelope</div>
+                <div class="kpi-value">@_report.TotalAnnualBudget.ToString("C0")</div>
+                <div class="kpi-meta">FY @_report.FiscalYear &bull; @_report.RemainingMonths months remaining</div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">Projected Year-End Spend</div>
+                <div class="kpi-value">@_report.TotalProjectedYearEndSpend.ToString("C0")</div>
+                <div class="kpi-meta">Projected Utilization: @_report.PortfolioProjectedUtilizationPct.ToString("F1")%</div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">Projected Variance</div>
+                <div class="kpi-value" style="color:@(_report.TotalProjectedVariance < 0 ? "var(--danger)" : "var(--success)")">
+                    @(_report.TotalProjectedVariance >= 0 ? "+" : "")@_report.TotalProjectedVariance.ToString("C0")
+                </div>
+                <div class="kpi-meta">@(_report.TotalProjectedVariance >= 0 ? "Projected EOY Surplus" : "Projected EOY Overrun Deficit")</div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">Department Risk Posture</div>
+                <div class="kpi-value">@_report.OverrunDepartmentCount <span style="font-size:13px;font-weight:400;color:#64748b;">overrun risk</span></div>
+                <div class="kpi-meta">Watch: @_report.WatchDepartmentCount &bull; Healthy: @_report.HealthyDepartmentCount</div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-title">Departmental Burn-Rate &amp; EOY Projection Scorecard</div>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Code</th>
+                            <th>Department</th>
+                            <th>Annual Budget</th>
+                            <th>YTD Consumed</th>
+                            <th>Monthly Burn</th>
+                            <th>Projected EOY</th>
+                            <th>Projected Variance</th>
+                            <th>Runway</th>
+                            <th>Risk</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var d in _report.Departments)
+                        {
+                            var riskBadge = d.RiskLevel switch
+                            {
+                                "OverrunRisk" => "badge-red",
+                                "Watch" => "badge-amber",
+                                _ => "badge-green"
+                            };
+                            <tr>
+                                <td><code>@d.Code</code></td>
+                                <td>
+                                    <strong>@d.Name</strong>
+                                    <div style="font-size:11px;color:#64748b;">@d.CostCenterCode</div>
+                                </td>
+                                <td>@d.AnnualBudget.ToString("C0")</td>
+                                <td>@d.YtdConsumedAmount.ToString("C0")</td>
+                                <td>@d.MonthlyBurnRate.ToString("C0") / mo</td>
+                                <td><strong>@d.ProjectedYearEndSpend.ToString("C0")</strong> (@d.ProjectedUtilizationPct.ToString("F1")%)</td>
+                                <td style="color:@(d.ProjectedVariance < 0 ? "var(--danger)" : "var(--success)");font-weight:600;">
+                                    @(d.ProjectedVariance >= 0 ? "+" : "")@d.ProjectedVariance.ToString("C0")
+                                </td>
+                                <td>@(d.RunwayMonthsRemaining.HasValue ? $"{d.RunwayMonthsRemaining:F1} mo" : "∞")</td>
+                                <td><span class="badge @riskBadge">@d.RiskLevel</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+}
+
+@code {
+    private PortfolioForecastReportDto? _report;
+    private int _elapsedMonths = Math.Clamp(DateTime.UtcNow.Month, 1, 12);
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        await LoadForecastAsync();
+    }
+
+    private async Task LoadForecastAsync()
+    {
+        _error = null;
+        try
+        {
+            _report = await Api.GetPortfolioForecastAsync(DateTime.UtcNow.Year, _elapsedMonths);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task ExportCsvAsync()
+    {
+        try
+        {
+            var bytes = await Api.ExportForecastCsvAsync(DateTime.UtcNow.Year, _elapsedMonths);
+            await Downloads.DownloadBytesAsync($"opscore-forecast-fy{DateTime.UtcNow.Year}.csv", "text/csv;charset=utf-8", bytes);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}
