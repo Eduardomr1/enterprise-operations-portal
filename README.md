@@ -207,6 +207,8 @@ All demo personas share password **`OpsAdmin2026!`**:
 | `POST` | `/api/v1/finance/departments/allocations` | `CanManageFinance` | ACID supplemental budget allocation + ledger entry |
 | `GET` | `/api/v1/finance/ledger` | Authenticated | Filterable, paginated immutable financial ledger |
 | `GET` | `/api/v1/finance/ledger/export/csv` | Authenticated | Export filtered ledger as CSV |
+| `GET` | `/api/v1/forecast/portfolio` | Authenticated | Compute departmental monthly burn rate, EOY projections, runway & variance risk posture |
+| `GET` | `/api/v1/forecast/export/csv` | Authenticated | Export executive budget forecast scorecard as UTF-8 CSV |
 
 ### Vendor Registry & Contract Spend Cap Governance (`/api/v1/vendors`)
 | Method | Route | Policy | Description |
