@@ -93,7 +93,8 @@ sequenceDiagram
 | **Monday.com & Wrike Automation** | Outbound connectors construct provider-authentic payloads (Monday.com GraphQL `create_item` mutations and Wrike v4 task payloads), sign them with `HMAC-SHA256`, record delivery latency/status, and include a built-in local simulator receiver for zero-credential end-to-end verification. |
 | **Immutable Audit & Compliance Trail** | Strictly append-only `AuditEvent` records (`erp.AuditEvents`) capture order lifecycle transitions, ACID budget allocations, vendor cap governance events, logins, and refresh token replay attacks with structured JSON metadata, indexed chronological queries, and RFC 4180 CSV compliance exports. |
 | **Vendor Registry & Spend Cap Governance** | `erp.Vendors` registry enforces unique vendor codes/Tax IDs, `CHECK` constraints (`CommittedSpend <= AnnualContractCap`), risk ratings (`Low`, `Medium`, `High`), optimistic concurrency (`RowVersion`), real-time utilization tracking, and Finance audit logging. |
-| **Reactive Blazor Portal** | Modular feature folders (`Auth`, `Dashboard`, `Orders`, `Finance`, `Vendors`, `Integrations`, `Audit`), dynamic multi-criteria filtering, inline SVG cashflow & budget visualizations, contract utilization bars, JSON metadata inspection, and RFC 4180 UTF-8 CSV & JSON report downloads. |
+| **Multi-Level Approval Policies** | `erp.ApprovalPolicies` defines monetary threshold tiers per department with automatic `GLOBAL` fallback routing, SLA escalation clocks, executive sign-off flags, conflict detection on overlapping ranges, and an interactive Blazor `/approvals` simulator. |
+| **Reactive Blazor Portal** | Modular feature folders (`Auth`, `Dashboard`, `Orders`, `Finance`, `Forecast`, `Approvals`, `Vendors`, `Integrations`, `Audit`), dynamic multi-criteria filtering, inline SVG cashflow & budget visualizations, contract utilization bars, JSON metadata inspection, and RFC 4180 UTF-8 CSV & JSON report downloads. |
 
 ---
 
@@ -209,6 +210,14 @@ All demo personas share password **`OpsAdmin2026!`**:
 | `GET` | `/api/v1/finance/ledger/export/csv` | Authenticated | Export filtered ledger as CSV |
 | `GET` | `/api/v1/forecast/portfolio` | Authenticated | Compute departmental monthly burn rate, EOY projections, runway & variance risk posture |
 | `GET` | `/api/v1/forecast/export/csv` | Authenticated | Export executive budget forecast scorecard as UTF-8 CSV |
+
+### Multi-Level Approval Policies & Threshold Governance (`/api/v1/approval-policies`)
+| Method | Route | Policy | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/approval-policies` | Authenticated | List configured approval threshold tiers (optional `?departmentCode=` filter) |
+| `GET` | `/api/v1/approval-policies/{id}` | Authenticated | Retrieve a specific approval policy tier by identifier |
+| `POST` | `/api/v1/approval-policies` | `CanManageFinance` | Create an approval policy tier with overlap checks + immutable `ApprovalPolicy.Created` audit event |
+| `POST` | `/api/v1/approval-policies/evaluate` | Authenticated | Evaluate an operation amount and department against active tiers (with `GLOBAL` fallback and executive escalation) |
 
 ### Vendor Registry & Contract Spend Cap Governance (`/api/v1/vendors`)
 | Method | Route | Policy | Description |
