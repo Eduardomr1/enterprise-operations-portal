@@ -274,7 +274,29 @@ public sealed class DatabaseSeeder(
 
         await dbContext.Vendors.AddRangeAsync([vendorCloud, vendorCompliance, vendorLogistics], cancellationToken);
 
+        await SeedApprovalPoliciesIfMissingAsync(cancellationToken);
+
         await dbContext.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Seeded initial OpsCore enterprise dataset successfully.");
+    }
+
+    private async Task SeedApprovalPoliciesIfMissingAsync(CancellationToken cancellationToken)
+    {
+        if (await dbContext.ApprovalPolicies.AnyAsync(cancellationToken))
+        {
+            return;
+        }
+
+        var policies = new[]
+        {
+            new ApprovalPolicy("GLOBAL", 0m,        10_000m,  "OperationsManager", 24, false, true, Guid.Parse("88888888-8888-8888-8888-888888888801")),
+            new ApprovalPolicy("GLOBAL", 10_000.01m, 50_000m, "FinancialAnalyst",  48, false, true, Guid.Parse("88888888-8888-8888-8888-888888888802")),
+            new ApprovalPolicy("GLOBAL", 50_000.01m, 250_000m,"Admin",             72, true,  true, Guid.Parse("88888888-8888-8888-8888-888888888803")),
+            new ApprovalPolicy("ENG-03", 0m,        25_000m,  "OperationsManager", 12, false, true, Guid.Parse("88888888-8888-8888-8888-888888888804")),
+            new ApprovalPolicy("ENG-03", 25_000.01m, 150_000m,"Admin",             36, true,  true, Guid.Parse("88888888-8888-8888-8888-888888888805")),
+            new ApprovalPolicy("FIN-02", 0m,        15_000m,  "FinancialAnalyst",  16, false, true, Guid.Parse("88888888-8888-8888-8888-888888888806"))
+        };
+
+        await dbContext.ApprovalPolicies.AddRangeAsync(policies, cancellationToken);
     }
 }

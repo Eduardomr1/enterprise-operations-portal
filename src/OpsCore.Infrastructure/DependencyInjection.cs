@@ -48,6 +48,7 @@ public static class DependencyInjection
         services.AddScoped<IWebhookRepository, WebhookRepository>();
         services.AddScoped<IAuditRepository, AuditRepository>();
         services.AddScoped<IVendorRepository, VendorRepository>();
+        services.AddScoped<IApprovalPolicyRepository, EfApprovalPolicyRepository>();
 
         services.AddScoped<IDashboardReadService, DapperDashboardReadService>();
         services.AddScoped<DatabaseSeeder>();

@@ -1,0 +1,360 @@
+@page "/approvals"
+@inject OpsCoreApiClient Api
+@inject AuthSessionState Session
+@inject NavigationManager Navigation
+
+@if (!Session.IsAuthenticated)
+{
+    <div class="card">Redirecting to sign-in...</div>
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1>Multi-Level Approval Policies &amp; Threshold Governance</h1>
+            <p class="page-subtitle">Departmental spend tiers, GLOBAL fallback routing, SLA deadlines, and executive sign-off controls.</p>
+        </div>
+        <div class="toolbar" style="margin-bottom:0;">
+            <select class="select" @bind="_departmentFilter" @bind:after="LoadPoliciesAsync">
+                <option value="">All Departments &amp; GLOBAL</option>
+                <option value="GLOBAL">GLOBAL (Default Fallback)</option>
+                @foreach (var dept in _departments)
+                {
+                    <option value="@dept.Code">@dept.Code — @dept.Name</option>
+                }
+            </select>
+            <button class="btn btn-secondary" @onclick="LoadPoliciesAsync">Refresh</button>
+        </div>
+    </div>
+
+    <ProblemBanner ErrorMessage="@_error" OnDismiss="() => _error = null" />
+
+    @if (!string.IsNullOrWhiteSpace(_successMessage))
+    {
+        <div class="card" style="border-left:4px solid var(--success);margin-bottom:16px;padding:12px 16px;">
+            <strong style="color:var(--success);">@(_successMessage)</strong>
+        </div>
+    }
+
+    <section class="kpi-grid">
+        <div class="card">
+            <div class="card-title">Active Policies</div>
+            <div class="kpi-value">@_policies.Count(p => p.IsActive)</div>
+            <div class="kpi-meta">@_policies.Count total configured tiers</div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">Department Overrides</div>
+            <div class="kpi-value">@_policies.Count(p => !string.Equals(p.DepartmentCode, "GLOBAL", StringComparison.OrdinalIgnoreCase))</div>
+            <div class="kpi-meta">Fallback to GLOBAL when unmatched</div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">Executive Sign-Off Tiers</div>
+            <div class="kpi-value">@_policies.Count(p => p.RequiresExecutiveSignOff)</div>
+            <div class="kpi-meta">High-value dual-control governance</div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">Fastest SLA Target</div>
+            <div class="kpi-value">@(_policies.Count > 0 ? $"{_policies.Min(p => p.SlaHours)}h" : "—")</div>
+            <div class="kpi-meta">Escalation clock from submission</div>
+        </div>
+    </section>
+
+    <div class="grid-2">
+        <section class="card">
+            <div class="card-title">Interactive Approval Simulator</div>
+            <p style="margin:0 0 14px;color:var(--text-secondary);font-size:13px;">
+                Simulate a purchase or operational order amount against active policies to preview required approver role, SLA window, and executive escalation.
+            </p>
+
+            <div class="toolbar">
+                <select class="select" @bind="_simDepartment" style="min-width:190px;">
+                    <option value="GLOBAL">GLOBAL</option>
+                    @foreach (var dept in _departments)
+                    {
+                        <option value="@dept.Code">@dept.Code — @dept.Name</option>
+                    }
+                </select>
+
+                <input class="input" type="number" min="0" step="100" @bind="_simAmount" placeholder="Amount (USD)" style="width:160px;" />
+
+                <button class="btn btn-primary" disabled="@_evaluating" @onclick="EvaluateAsync">
+                    @(_evaluating ? "Evaluating..." : "Simulate Routing")
+                </button>
+            </div>
+
+            @if (_evaluation is not null)
+            {
+                var statusBadge = _evaluation.PolicyStatus switch
+                {
+                    "MatchedDepartmentPolicy" => "badge-blue",
+                    "MatchedGlobalFallback" or "MatchedGlobalPolicy" => "badge-green",
+                    _ => "badge-red"
+                };
+
+                <div style="margin-top:14px;padding:14px;border:1px solid var(--border-subtle);border-radius:8px;background:#f8fafc;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                        <div>
+                            <span style="font-size:12px;color:var(--text-muted);text-transform:uppercase;">Routing Outcome</span>
+                            <div style="font-size:16px;font-weight:700;">@_evaluation.DepartmentCode &bull; @_evaluation.Amount.ToString("C2")</div>
+                        </div>
+                        <div style="display:flex;gap:8px;align-items:center;">
+                            <span class="badge @statusBadge">@_evaluation.PolicyStatus</span>
+                            @if (_evaluation.RequiresExecutiveSignOff)
+                            {
+                                <span class="badge badge-red">Executive Sign-Off Required</span>
+                            }
+                            else
+                            {
+                                <span class="badge badge-green">Standard Sign-Off</span>
+                            }
+                        </div>
+                    </div>
+
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;font-size:13px;">
+                        <div>
+                            <div style="color:var(--text-muted);font-size:11px;text-transform:uppercase;">Required Approver Role</div>
+                            <strong>@_evaluation.RequiredApproverRole</strong>
+                        </div>
+                        <div>
+                            <div style="color:var(--text-muted);font-size:11px;text-transform:uppercase;">SLA Window</div>
+                            <strong>@_evaluation.SlaHours hours</strong>
+                        </div>
+                        <div>
+                            <div style="color:var(--text-muted);font-size:11px;text-transform:uppercase;">Escalation Deadline (UTC)</div>
+                            <strong>@_evaluation.EscalationDeadlineUtc.ToString("yyyy-MM-dd HH:mm") UTC</strong>
+                        </div>
+                    </div>
+                </div>
+            }
+        </section>
+
+        @if (CanManagePolicies)
+        {
+            <section class="card">
+                <div class="card-title">Create Approval Policy Tier</div>
+                <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
+                    <div>
+                        <label style="display:block;font-size:12px;color:var(--text-secondary);margin-bottom:4px;">Department Code</label>
+                        <input class="input" style="width:100%;" @bind="_newDeptCode" placeholder="e.g. OPS-01 or GLOBAL" />
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:12px;color:var(--text-secondary);margin-bottom:4px;">Required Approver Role</label>
+                        <input class="input" style="width:100%;" @bind="_newApproverRole" placeholder="e.g. OperationsManager" />
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:12px;color:var(--text-secondary);margin-bottom:4px;">Min Amount (USD)</label>
+                        <input class="input" style="width:100%;" type="number" min="0" step="0.01" @bind="_newMinAmount" />
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:12px;color:var(--text-secondary);margin-bottom:4px;">Max Amount (USD)</label>
+                        <input class="input" style="width:100%;" type="number" min="1" step="0.01" @bind="_newMaxAmount" />
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:12px;color:var(--text-secondary);margin-bottom:4px;">SLA Hours</label>
+                        <input class="input" style="width:100%;" type="number" min="1" max="720" @bind="_newSlaHours" />
+                    </div>
+                    <div style="display:flex;align-items:flex-end;padding-bottom:6px;">
+                        <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                            <input type="checkbox" @bind="_newExecSignOff" />
+                            <span>Requires Executive Sign-Off</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div style="margin-top:14px;">
+                    <button class="btn btn-primary" disabled="@_creating" @onclick="CreatePolicyAsync">
+                        @(_creating ? "Saving..." : "Add Policy Tier")
+                    </button>
+                </div>
+            </section>
+        }
+    </div>
+
+    <section class="card">
+        <div class="card-title">Approval Threshold Matrix</div>
+        @if (_loading)
+        {
+            <div>Loading approval policies...</div>
+        }
+        else if (_policies.Count == 0)
+        {
+            <div style="color:var(--text-muted);">No approval policies match the selected filter.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Department</th>
+                            <th>Min Amount</th>
+                            <th>Max Amount</th>
+                            <th>Required Approver Role</th>
+                            <th>SLA</th>
+                            <th>Executive Sign-Off</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in _policies)
+                        {
+                            <tr>
+                                <td>
+                                    <code>@p.DepartmentCode</code>
+                                    @if (string.Equals(p.DepartmentCode, "GLOBAL", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <span class="badge badge-blue" style="margin-left:6px;">Fallback</span>
+                                    }
+                                </td>
+                                <td>@p.MinAmount.ToString("C2")</td>
+                                <td>@p.MaxAmount.ToString("C2")</td>
+                                <td><strong>@p.RequiredApproverRole</strong></td>
+                                <td>@p.SlaHours h</td>
+                                <td>
+                                    @if (p.RequiresExecutiveSignOff)
+                                    {
+                                        <span class="badge badge-red">Executive Required</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-green">Standard</span>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="badge @(p.IsActive ? "badge-green" : "badge-amber")">
+                                        @(p.IsActive ? "Active" : "Inactive")
+                                    </span>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private IReadOnlyList<ApprovalPolicyDto> _policies = [];
+    private IReadOnlyList<DepartmentSummaryDto> _departments = [];
+    private ApprovalEvaluationResult? _evaluation;
+
+    private string _departmentFilter = string.Empty;
+    private string _simDepartment = "ENG-03";
+    private decimal _simAmount = 35_000m;
+
+    private string _newDeptCode = "OPS-01";
+    private decimal _newMinAmount = 0m;
+    private decimal _newMaxAmount = 20_000m;
+    private string _newApproverRole = "OperationsManager";
+    private int _newSlaHours = 18;
+    private bool _newExecSignOff;
+
+    private bool _loading;
+    private bool _evaluating;
+    private bool _creating;
+    private string? _error;
+    private string? _successMessage;
+
+    private bool CanManagePolicies =>
+        string.Equals(Session.CurrentUser?.Role, "Admin", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(Session.CurrentUser?.Role, "FinancialAnalyst", StringComparison.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        await LoadInitialDataAsync();
+    }
+
+    private async Task LoadInitialDataAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _departments = await Api.GetDepartmentsAsync();
+            _policies = await Api.GetApprovalPoliciesAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadPoliciesAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var filter = string.IsNullOrWhiteSpace(_departmentFilter) ? null : _departmentFilter;
+            _policies = await Api.GetApprovalPoliciesAsync(filter);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task EvaluateAsync()
+    {
+        _evaluating = true;
+        _error = null;
+        try
+        {
+            _evaluation = await Api.EvaluateApprovalAsync(new EvaluateApprovalRequest(_simDepartment, _simAmount));
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _evaluating = false;
+        }
+    }
+
+    private async Task CreatePolicyAsync()
+    {
+        _creating = true;
+        _error = null;
+        _successMessage = null;
+        try
+        {
+            var created = await Api.CreateApprovalPolicyAsync(new CreateApprovalPolicyRequest(
+                _newDeptCode,
+                _newMinAmount,
+                _newMaxAmount,
+                _newApproverRole,
+                _newSlaHours,
+                _newExecSignOff));
+
+            _successMessage = $"Policy created for {created.DepartmentCode} ({created.MinAmount:C2} – {created.MaxAmount:C2}) -> {created.RequiredApproverRole}.";
+            await LoadPoliciesAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _creating = false;
+        }
+    }
+}

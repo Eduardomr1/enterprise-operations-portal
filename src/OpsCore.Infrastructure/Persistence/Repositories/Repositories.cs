@@ -483,3 +483,40 @@ public sealed class VendorRepository(OpsCoreDbContext dbContext) : IVendorReposi
         return q;
     }
 }
+
+public sealed class EfApprovalPolicyRepository(OpsCoreDbContext dbContext) : IApprovalPolicyRepository
+{
+    public async Task<IReadOnlyList<ApprovalPolicy>> GetAllAsync(
+        string? departmentCode = null,
+        bool activeOnly = false,
+        CancellationToken cancellationToken = default)
+    {
+        var q = dbContext.ApprovalPolicies.AsNoTracking().AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(departmentCode))
+        {
+            var normalized = departmentCode.Trim().ToUpperInvariant();
+            q = q.Where(p => p.DepartmentCode == normalized);
+        }
+
+        if (activeOnly)
+        {
+            q = q.Where(p => p.IsActive);
+        }
+
+        var items = await q.ToListAsync(cancellationToken);
+
+        return items
+            .OrderBy(p => string.Equals(p.DepartmentCode, "GLOBAL", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .ThenBy(p => p.DepartmentCode, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(p => p.MinAmount)
+            .ThenBy(p => p.MaxAmount)
+            .ToList();
+    }
+
+    public Task<ApprovalPolicy?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        dbContext.ApprovalPolicies.FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+
+    public async Task AddAsync(ApprovalPolicy policy, CancellationToken cancellationToken = default) =>
+        await dbContext.ApprovalPolicies.AddAsync(policy, cancellationToken);
+}

@@ -194,6 +194,18 @@ public sealed class OpsCoreApiClient(HttpClient httpClient, AuthSessionState ses
         return GetBytesAsync($"api/v1/forecast/export/csv{qs}", ct);
     }
 
+    public Task<IReadOnlyList<ApprovalPolicyDto>> GetApprovalPoliciesAsync(string? departmentCode = null, CancellationToken ct = default)
+    {
+        var qs = BuildQuery(("departmentCode", departmentCode));
+        return GetJsonAsync<IReadOnlyList<ApprovalPolicyDto>>($"api/v1/approval-policies{qs}", ct);
+    }
+
+    public Task<ApprovalPolicyDto> CreateApprovalPolicyAsync(CreateApprovalPolicyRequest request, CancellationToken ct = default) =>
+        PostJsonAsync<ApprovalPolicyDto>("api/v1/approval-policies", request, ct);
+
+    public Task<ApprovalEvaluationResult> EvaluateApprovalAsync(EvaluateApprovalRequest request, CancellationToken ct = default) =>
+        PostJsonAsync<ApprovalEvaluationResult>("api/v1/approval-policies/evaluate", request, ct);
+
     private async Task<T> GetJsonAsync<T>(string uri, CancellationToken ct)
     {
         using var response = await SendAuthorizedAsync(HttpMethod.Get, uri, null, ct);

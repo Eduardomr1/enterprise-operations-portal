@@ -15,6 +15,7 @@ public sealed class OpsCoreDbContext(DbContextOptions<OpsCoreDbContext> options)
     public DbSet<WebhookDeliveryLog> WebhookDeliveryLogs => Set<WebhookDeliveryLog>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Vendor> Vendors => Set<Vendor>();
+    public DbSet<ApprovalPolicy> ApprovalPolicies => Set<ApprovalPolicy>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -31,6 +32,7 @@ public sealed class OpsCoreDbContext(DbContextOptions<OpsCoreDbContext> options)
         ConfigureWebhookDeliveryLog(modelBuilder, isSqlServer);
         ConfigureAuditEvent(modelBuilder, isSqlServer);
         ConfigureVendor(modelBuilder, isSqlServer);
+        ConfigureApprovalPolicy(modelBuilder, isSqlServer);
     }
 
     private static void ConfigureDepartment(ModelBuilder modelBuilder, bool isSqlServer)
@@ -332,5 +334,30 @@ public sealed class OpsCoreDbContext(DbContextOptions<OpsCoreDbContext> options)
         entity.HasIndex(x => x.TaxId).IsUnique();
         entity.HasIndex(x => new { x.IsActive, x.RiskRating, x.Code })
             .HasDatabaseName("IX_Vendors_Active_Risk");
+    }
+
+    private static void ConfigureApprovalPolicy(ModelBuilder modelBuilder, bool isSqlServer)
+    {
+        var entity = modelBuilder.Entity<ApprovalPolicy>();
+        if (isSqlServer)
+        {
+            entity.ToTable("ApprovalPolicies", "erp");
+        }
+        else
+        {
+            entity.ToTable("ApprovalPolicies");
+        }
+
+        entity.HasKey(x => x.Id);
+        entity.Property(x => x.DepartmentCode).HasMaxLength(20).IsRequired();
+        entity.Property(x => x.MinAmount).HasPrecision(18, 2);
+        entity.Property(x => x.MaxAmount).HasPrecision(18, 2);
+        entity.Property(x => x.RequiredApproverRole).HasMaxLength(60).IsRequired();
+        entity.Property(x => x.SlaHours).IsRequired();
+        entity.Property(x => x.RequiresExecutiveSignOff).IsRequired();
+        entity.Property(x => x.IsActive).IsRequired();
+
+        entity.HasIndex(x => new { x.DepartmentCode, x.IsActive, x.MinAmount, x.MaxAmount })
+            .HasDatabaseName("IX_ApprovalPolicies_Dept_Active_Range");
     }
 }
