@@ -73,3 +73,10 @@ public interface IVendorRepository
     Task<IReadOnlyList<Vendor>> GetForExportAsync(VendorFilterQuery query, CancellationToken cancellationToken = default);
     Task AddAsync(Vendor vendor, CancellationToken cancellationToken = default);
 }
+
+public interface IApprovalPolicyRepository
+{
+    Task<IReadOnlyList<ApprovalPolicy>> GetAllAsync(string? departmentCode = null, bool activeOnly = false, CancellationToken cancellationToken = default);
+    Task<ApprovalPolicy?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task AddAsync(ApprovalPolicy policy, CancellationToken cancellationToken = default);
+}

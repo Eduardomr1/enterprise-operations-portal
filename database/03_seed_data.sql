@@ -164,6 +164,23 @@ WHEN NOT MATCHED THEN
     INSERT ([Id], [Code], [LegalName], [TaxId], [Category], [RiskRating], [AnnualContractCap], [CommittedSpend], [ContactEmail], [IsActive])
     VALUES (src.[Id], src.[Code], src.[LegalName], src.[TaxId], src.[Category], src.[RiskRating], src.[AnnualContractCap], src.[CommittedSpend], src.[ContactEmail], src.[IsActive]);
 
+/* ----------------------------------------------------------------------------
+   8. Multi-Level Approval Policies & Threshold Governance
+   ---------------------------------------------------------------------------- */
+MERGE [erp].[ApprovalPolicies] AS target
+USING (VALUES
+    (CONVERT(UNIQUEIDENTIFIER, '88888888-8888-8888-8888-888888888801'), N'GLOBAL', CAST(0.00 AS DECIMAL(18,2)),      CAST(10000.00 AS DECIMAL(18,2)),  N'OperationsManager', 24, 0, 1),
+    (CONVERT(UNIQUEIDENTIFIER, '88888888-8888-8888-8888-888888888802'), N'GLOBAL', CAST(10000.01 AS DECIMAL(18,2)),  CAST(50000.00 AS DECIMAL(18,2)),  N'FinancialAnalyst',  48, 0, 1),
+    (CONVERT(UNIQUEIDENTIFIER, '88888888-8888-8888-8888-888888888803'), N'GLOBAL', CAST(50000.01 AS DECIMAL(18,2)),  CAST(250000.00 AS DECIMAL(18,2)), N'Admin',             72, 1, 1),
+    (CONVERT(UNIQUEIDENTIFIER, '88888888-8888-8888-8888-888888888804'), N'ENG-03', CAST(0.00 AS DECIMAL(18,2)),      CAST(25000.00 AS DECIMAL(18,2)),  N'OperationsManager', 12, 0, 1),
+    (CONVERT(UNIQUEIDENTIFIER, '88888888-8888-8888-8888-888888888805'), N'ENG-03', CAST(25000.01 AS DECIMAL(18,2)),  CAST(150000.00 AS DECIMAL(18,2)), N'Admin',             36, 1, 1),
+    (CONVERT(UNIQUEIDENTIFIER, '88888888-8888-8888-8888-888888888806'), N'FIN-02', CAST(0.00 AS DECIMAL(18,2)),      CAST(15000.00 AS DECIMAL(18,2)),  N'FinancialAnalyst',  16, 0, 1)
+) AS src ([Id], [DepartmentCode], [MinAmount], [MaxAmount], [RequiredApproverRole], [SlaHours], [RequiresExecutiveSignOff], [IsActive])
+ON target.[Id] = src.[Id]
+WHEN NOT MATCHED THEN
+    INSERT ([Id], [DepartmentCode], [MinAmount], [MaxAmount], [RequiredApproverRole], [SlaHours], [RequiresExecutiveSignOff], [IsActive])
+    VALUES (src.[Id], src.[DepartmentCode], src.[MinAmount], src.[MaxAmount], src.[RequiredApproverRole], src.[SlaHours], src.[RequiresExecutiveSignOff], src.[IsActive]);
+
 COMMIT TRANSACTION;
 
 PRINT N'[OpsCore] 03_seed_data.sql applied successfully.';

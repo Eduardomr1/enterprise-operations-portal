@@ -17,6 +17,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditService, AuditService>();
         services.AddScoped<IVendorService, VendorService>();
         services.AddScoped<IForecastService, ForecastService>();
+        services.AddScoped<IApprovalPolicyService, ApprovalPolicyService>();
 
         return services;
     }

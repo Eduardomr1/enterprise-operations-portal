@@ -234,3 +234,45 @@ public sealed class RecordVendorSpendRequestValidator : AbstractValidator<Record
             .When(x => x.Notes is not null);
     }
 }
+
+public sealed class CreateApprovalPolicyRequestValidator : AbstractValidator<CreateApprovalPolicyRequest>
+{
+    public CreateApprovalPolicyRequestValidator()
+    {
+        RuleFor(x => x.DepartmentCode)
+            .NotEmpty()
+            .MaximumLength(20)
+            .Matches("^[A-Za-z0-9_-]+$").WithMessage("DepartmentCode may only contain letters, digits, hyphens, and underscores.");
+
+        RuleFor(x => x.MinAmount)
+            .GreaterThanOrEqualTo(0m);
+
+        RuleFor(x => x.MaxAmount)
+            .GreaterThan(x => x.MinAmount).WithMessage("MaxAmount must be strictly greater than MinAmount.")
+            .LessThanOrEqualTo(1_000_000_000m);
+
+        RuleFor(x => x.RequiredApproverRole)
+            .NotEmpty()
+            .MinimumLength(2)
+            .MaximumLength(60);
+
+        RuleFor(x => x.SlaHours)
+            .GreaterThan(0)
+            .LessThanOrEqualTo(720);
+    }
+}
+
+public sealed class EvaluateApprovalRequestValidator : AbstractValidator<EvaluateApprovalRequest>
+{
+    public EvaluateApprovalRequestValidator()
+    {
+        RuleFor(x => x.DepartmentCode)
+            .NotEmpty()
+            .MaximumLength(20)
+            .Matches("^[A-Za-z0-9_-]+$").WithMessage("DepartmentCode may only contain letters, digits, hyphens, and underscores.");
+
+        RuleFor(x => x.Amount)
+            .GreaterThanOrEqualTo(0m)
+            .LessThanOrEqualTo(1_000_000_000m);
+    }
+}

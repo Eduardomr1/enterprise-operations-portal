@@ -284,6 +284,27 @@ BEGIN
 END
 GO
 
+-- erp.ApprovalPolicies (Multi-Level Approval Threshold & SLA Governance)
+IF OBJECT_ID(N'erp.ApprovalPolicies', N'U') IS NULL
+BEGIN
+    CREATE TABLE [erp].[ApprovalPolicies] (
+        [Id]                        UNIQUEIDENTIFIER NOT NULL CONSTRAINT [PK_ApprovalPolicies] PRIMARY KEY,
+        [DepartmentCode]            NVARCHAR(20)     NOT NULL,
+        [MinAmount]                 DECIMAL(18, 2)   NOT NULL,
+        [MaxAmount]                 DECIMAL(18, 2)   NOT NULL,
+        [RequiredApproverRole]      NVARCHAR(60)     NOT NULL,
+        [SlaHours]                  INT              NOT NULL,
+        [RequiresExecutiveSignOff]  BIT              NOT NULL CONSTRAINT [DF_ApprovalPolicies_ExecSignOff] DEFAULT (0),
+        [IsActive]                  BIT              NOT NULL CONSTRAINT [DF_ApprovalPolicies_IsActive] DEFAULT (1),
+        [CreatedAtUtc]              DATETIME2(3)     NOT NULL CONSTRAINT [DF_ApprovalPolicies_CreatedAtUtc] DEFAULT (SYSUTCDATETIME()),
+        [UpdatedAtUtc]              DATETIME2(3)     NULL,
+        CONSTRAINT [CK_ApprovalPolicies_MinNonNegative] CHECK ([MinAmount] >= 0),
+        CONSTRAINT [CK_ApprovalPolicies_RangeValid] CHECK ([MaxAmount] > [MinAmount]),
+        CONSTRAINT [CK_ApprovalPolicies_SlaPositive] CHECK ([SlaHours] > 0)
+    );
+END
+GO
+
 /* ----------------------------------------------------------------------------
    3. High-Performance Covering & Filtered Non-Clustered Indexes
    ---------------------------------------------------------------------------- */
@@ -342,6 +363,14 @@ BEGIN
     CREATE NONCLUSTERED INDEX [IX_Vendors_Active_Risk]
         ON [erp].[Vendors] ([IsActive], [RiskRating], [Code])
         INCLUDE ([LegalName], [TaxId], [Category], [AnnualContractCap], [CommittedSpend], [ContactEmail]);
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ApprovalPolicies_Dept_Active_Range' AND object_id = OBJECT_ID(N'erp.ApprovalPolicies'))
+BEGIN
+    CREATE NONCLUSTERED INDEX [IX_ApprovalPolicies_Dept_Active_Range]
+        ON [erp].[ApprovalPolicies] ([DepartmentCode], [IsActive], [MinAmount], [MaxAmount])
+        INCLUDE ([RequiredApproverRole], [SlaHours], [RequiresExecutiveSignOff]);
 END
 GO
 
