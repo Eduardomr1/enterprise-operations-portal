@@ -9,7 +9,9 @@
 
 **OpsCore ERP** (`enterprise-operations-portal`) is a production-grade full-stack enterprise portal for **operational order workflows, ACID departmental budget management, executive financial KPIs, and HMAC-signed webhook automation** (Monday.com & Wrike connectors).
 
-Built with **.NET 9 (C# 13)**, **ASP.NET Core Web API**, **Blazor**, **Entity Framework Core 9 + Dapper** (hybrid CQRS persistence), and **Microsoft SQL Server 2022**.
+Built with **.NET 9 (C# 13)**, **ASP.NET Core Web API**, **Blazor**, **Entity Framework Core 9 + Dapper** (hybrid CQRS persistence), **OpenTelemetry + Prometheus**, and **Microsoft SQL Server 2022**.
+
+![OpsCore Portal Preview](docs/portal-preview.svg)
 
 ---
 
@@ -94,6 +96,7 @@ sequenceDiagram
 | **Immutable Audit & Compliance Trail** | Strictly append-only `AuditEvent` records (`erp.AuditEvents`) capture order lifecycle transitions, ACID budget allocations, vendor cap governance events, logins, and refresh token replay attacks with structured JSON metadata, indexed chronological queries, and RFC 4180 CSV compliance exports. |
 | **Vendor Registry & Spend Cap Governance** | `erp.Vendors` registry enforces unique vendor codes/Tax IDs, `CHECK` constraints (`CommittedSpend <= AnnualContractCap`), risk ratings (`Low`, `Medium`, `High`), optimistic concurrency (`RowVersion`), real-time utilization tracking, and Finance audit logging. |
 | **Multi-Level Approval Policies** | `erp.ApprovalPolicies` defines monetary threshold tiers per department with automatic `GLOBAL` fallback routing, SLA escalation clocks, executive sign-off flags, conflict detection on overlapping ranges, and an interactive Blazor `/approvals` simulator. |
+| **OpenTelemetry & Prometheus** | `OpsCore.Api` instruments ASP.NET Core, outbound `HttpClient`, and custom `OpsCore.Operations` (`System.Diagnostics.Metrics.Meter`) counters/histograms, exposing an anonymous Prometheus scraping endpoint at `GET /metrics` wired to a Docker Compose `prometheus` service. |
 | **Reactive Blazor Portal** | Modular feature folders (`Auth`, `Dashboard`, `Orders`, `Finance`, `Forecast`, `Approvals`, `Vendors`, `Integrations`, `Audit`), dynamic multi-criteria filtering, inline SVG cashflow & budget visualizations, contract utilization bars, JSON metadata inspection, and RFC 4180 UTF-8 CSV & JSON report downloads. |
 
 ---
@@ -107,20 +110,25 @@ enterprise-operations-portal/
 │   ├── 01_schema_and_indexes.sql         # Idempotent schemas, constraints, covering/filtered indexes & Indexed Views
 │   ├── 02_stored_procedures.sql          # ACID stored procedures (Approve, Complete, Executive KPIs)
 │   └── 03_seed_data.sql                  # Idempotent MERGE enterprise seed dataset
+├── docs/
+│   └── portal-preview.svg                # Executive Dashboard, Burn-Rate Forecast & Approval Simulator preview
+├── observability/
+│   └── prometheus.yml                    # Prometheus scrape target configuration for opscore-api /metrics
 ├── src/
 │   ├── OpsCore.Domain/                   # Core entities, enums, budget invariants, order state machine, exceptions
 │   ├── OpsCore.Application/              # Contracts, DTOs, FluentValidation validators, application services
 │   ├── OpsCore.Infrastructure/           # EF Core 9 DbContext, UoW, Repositories, Dapper analytics, JWT, PBKDF2, Webhooks, CSV
-│   ├── OpsCore.Api/                      # REST API v1, GlobalExceptionHandler (RFC 7807), Swagger, Webhook Simulator
+│   ├── OpsCore.Api/                      # REST API v1, GlobalExceptionHandler (RFC 7807), OpenTelemetry /metrics, Swagger
 │   └── OpsCore.Web/                      # Blazor Interactive Server modular dashboard & typed API client
 ├── tests/
 │   ├── OpsCore.UnitTests/                # Domain invariants, validators, PBKDF2/JWT security, HMAC & CSV tests
-│   └── OpsCore.IntegrationTests/         # Full HTTP end-to-end WebApplicationFactory tests
+│   ├── OpsCore.IntegrationTests/         # Full HTTP end-to-end WebApplicationFactory & /metrics tests
+│   └── e2e/                              # Standalone Playwright E2E browser suite (login, KPIs, vendors, forecast, approvals)
 ├── Directory.Build.props                 # Unified .NET 9 / C# 13 build properties
 ├── Directory.Packages.props              # Central Package Management
 ├── Dockerfile.api                        # Multi-stage API container
 ├── Dockerfile.web                        # Multi-stage Blazor container
-└── docker-compose.yml                    # SQL Server 2022 + sql-init + API + Blazor Web
+└── docker-compose.yml                    # SQL Server 2022 + sql-init + API + Blazor Web + Prometheus
 ```
 
 ---
@@ -139,6 +147,8 @@ docker compose up --build
 - **Blazor Enterprise Portal:** `http://localhost:5200`
 - **ASP.NET Core API Swagger UI:** `http://localhost:5100/swagger`
 - **Health Check:** `http://localhost:5100/health`
+- **OpenTelemetry Prometheus Metrics:** `http://localhost:5100/metrics`
+- **Prometheus UI (Docker Compose):** `http://localhost:9090`
 
 ### Option B — Local Development (.NET 9 SDK + SQL Server LocalDB)
 
@@ -246,14 +256,35 @@ All demo personas share password **`OpsAdmin2026!`**:
 | `GET` | `/api/v1/audit` | Authenticated | Paginated immutable compliance activity feed filtered by `category`, `action`, `entityType`, `search`, `fromUtc`, and `toUtc` |
 | `GET` | `/api/v1/audit/export/csv` | Authenticated | Export filtered immutable audit events (including structured JSON metadata) as RFC 4180 UTF-8 CSV |
 
+### Observability & Metrics (`/metrics`)
+| Method | Route | Policy | Description |
+| --- | --- | --- | --- |
+| `GET` | `/health` | Public | ASP.NET Core health check including EF Core database connectivity |
+| `GET` | `/metrics` | Public | OpenTelemetry Prometheus text exposition endpoint (`OpsCore.Operations` custom meter + ASP.NET Core & HttpClient telemetry) |
+
+Prometheus scraping is pre-configured in [`observability/prometheus.yml`](observability/prometheus.yml) and wired into `docker-compose.yml` on port `9090`.
+
 ---
 
 ## Testing & Verification
 
-Run the complete Unit & Integration test suites (no external database required—integration tests execute against an in-memory relational SQLite engine with real `WebApplicationFactory` HTTP loopback to the webhook simulator):
+### .NET Unit & Integration Tests
+
+Run the complete Unit & Integration test suites (no external database required—integration tests execute against an in-memory relational SQLite engine with real `WebApplicationFactory` HTTP loopback to the webhook simulator and `/metrics` exporter):
 
 ```bash
 dotnet test OpsCore.sln --configuration Release --verbosity normal
+```
+
+### Playwright End-to-End Browser Suite (`tests/e2e/`)
+
+A standalone Playwright suite verifies the live Blazor Portal across JWT login, Executive Dashboard KPIs, `/vendors`, `/forecast`, and the `/approvals` routing simulator without impacting `.NET` CI builds:
+
+```bash
+cd tests/e2e
+npm install
+npx playwright install chromium
+OPSCORE_WEB_URL=http://localhost:5200 npm test
 ```
 
 ---

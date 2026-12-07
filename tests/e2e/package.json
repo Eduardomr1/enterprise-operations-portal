@@ -1,0 +1,16 @@
+{
+  "name": "opscore-portal-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone Playwright end-to-end test suite for the OpsCore Enterprise Operations Portal (Blazor Interactive Server).",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:ui": "playwright test --ui",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.1",
+    "@types/node": "^22.10.2"
+  }
+}

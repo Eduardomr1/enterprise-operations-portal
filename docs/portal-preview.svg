@@ -1,0 +1,257 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 760" width="1280" height="760" role="img" aria-label="OpsCore ERP Portal Preview showing Executive Dashboard, Budget Burn-Rate Forecast, and Multi-Level Approval Simulator">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#111c33"/>
+    </linearGradient>
+    <linearGradient id="headerGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="accentBlue" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="barSpent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+    <linearGradient id="barReserved" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#020617" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- Outer Canvas -->
+  <rect width="1280" height="760" rx="18" fill="url(#bgGrad)"/>
+
+  <!-- Browser Window Chrome -->
+  <rect x="24" y="20" width="1232" height="720" rx="14" fill="#f8fafc" stroke="#334155" stroke-width="1.5" filter="url(#cardShadow)"/>
+  <path d="M24 34 a14 14 0 0 1 14 -14 h1204 a14 14 0 0 1 14 14 v34 h-1232 z" fill="url(#headerGrad)"/>
+
+  <!-- Window Traffic Lights & Title -->
+  <circle cx="48" cy="44" r="6" fill="#ef4444"/>
+  <circle cx="68" cy="44" r="6" fill="#f59e0b"/>
+  <circle cx="88" cy="44" r="6" fill="#22c55e"/>
+
+  <rect x="116" y="30" width="154" height="28" rx="6" fill="#1d4ed8"/>
+  <text x="193" y="49" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#ffffff" text-anchor="middle">OPSCORE ERP v1.0</text>
+
+  <!-- Top Navigation Pills -->
+  <g font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="600">
+    <rect x="290" y="31" width="90" height="26" rx="6" fill="#334155"/>
+    <text x="335" y="48" fill="#ffffff" text-anchor="middle">Dashboard</text>
+    <text x="412" y="48" fill="#94a3b8" text-anchor="middle">Orders</text>
+    <text x="476" y="48" fill="#94a3b8" text-anchor="middle">Finance</text>
+    <rect x="514" y="31" width="80" height="26" rx="6" fill="#1e3a8a"/>
+    <text x="554" y="48" fill="#93c5fd" text-anchor="middle">Forecast</text>
+    <rect x="604" y="31" width="84" height="26" rx="6" fill="#1e3a8a"/>
+    <text x="646" y="48" fill="#93c5fd" text-anchor="middle">Approvals</text>
+    <text x="726" y="48" fill="#94a3b8" text-anchor="middle">Vendors</text>
+    <text x="794" y="48" fill="#94a3b8" text-anchor="middle">Audit</text>
+  </g>
+
+  <!-- Right Header Badges -->
+  <rect x="938" y="31" width="148" height="26" rx="13" fill="#064e3b" stroke="#10b981" stroke-width="1"/>
+  <circle cx="954" cy="44" r="4" fill="#34d399"/>
+  <text x="1019" y="48" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="600" fill="#a7f3d0" text-anchor="middle">OTel /metrics Live</text>
+
+  <rect x="1098" y="31" width="138" height="26" rx="13" fill="#1e293b" stroke="#475569" stroke-width="1"/>
+  <text x="1167" y="48" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="600" fill="#e2e8f0" text-anchor="middle">Admin • FY 2026</text>
+
+  <!-- SECTION 1: Executive Dashboard Header -->
+  <text x="48" y="102" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="20" font-weight="700" fill="#0f172a">Executive Operations &amp; Financial Dashboard</text>
+  <text x="48" y="121" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" fill="#64748b">Real-time KPIs powered by Dapper over SQL Server Indexed Views (NOEXPAND) &amp; ACID financial ledgers</text>
+
+  <rect x="1086" y="88" width="146" height="30" rx="7" fill="#2563eb"/>
+  <text x="1159" y="107" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#ffffff" text-anchor="middle">Export KPI Snapshot</text>
+
+  <!-- KPI Cards Row -->
+  <g font-family="Segoe UI, Inter, Arial, sans-serif">
+    <!-- KPI 1 -->
+    <rect x="48" y="136" width="282" height="92" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+    <rect x="48" y="136" width="282" height="4" rx="2" fill="url(#accentBlue)"/>
+    <text x="66" y="160" font-size="11" font-weight="600" fill="#64748b">ANNUAL PORTFOLIO BUDGET</text>
+    <text x="66" y="192" font-size="26" font-weight="700" fill="#0f172a">$4,800,000</text>
+    <text x="66" y="214" font-size="11.5" fill="#475569">Available headroom: $1,680,000</text>
+
+    <!-- KPI 2 -->
+    <rect x="348" y="136" width="282" height="92" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+    <rect x="348" y="136" width="282" height="4" rx="2" fill="#f59e0b"/>
+    <text x="366" y="160" font-size="11" font-weight="600" fill="#64748b">COMMITTED + SETTLED</text>
+    <text x="366" y="192" font-size="26" font-weight="700" fill="#0f172a">$3,120,000</text>
+    <text x="366" y="214" font-size="11.5" fill="#475569">65.0% utilization • Spent $2.18M</text>
+
+    <!-- KPI 3 -->
+    <rect x="648" y="136" width="282" height="92" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+    <rect x="648" y="136" width="282" height="4" rx="2" fill="#6366f1"/>
+    <text x="666" y="160" font-size="11" font-weight="600" fill="#64748b">OPERATIONAL ORDERS (FY 2026)</text>
+    <text x="666" y="192" font-size="26" font-weight="700" fill="#0f172a">42</text>
+    <text x="666" y="214" font-size="11.5" fill="#475569">Pending: 6 • In Progress: 11 • Done: 25</text>
+
+    <!-- KPI 4 -->
+    <rect x="948" y="136" width="284" height="92" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+    <rect x="948" y="136" width="284" height="4" rx="2" fill="#10b981"/>
+    <text x="966" y="160" font-size="11" font-weight="600" fill="#64748b">SLA COMPLIANCE</text>
+    <text x="966" y="192" font-size="26" font-weight="700" fill="#059669">96.4%</text>
+    <text x="966" y="214" font-size="11.5" fill="#475569">HMAC Webhooks: 100% delivered</text>
+  </g>
+
+  <!-- MIDDLE ROW: Department Envelopes + Monthly Cashflow Chart -->
+  <g font-family="Segoe UI, Inter, Arial, sans-serif">
+    <!-- Left: Department Budget Envelopes -->
+    <rect x="48" y="244" width="582" height="196" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+    <text x="68" y="270" font-size="13.5" font-weight="700" fill="#0f172a">Department Budget Envelopes (Spent vs. Reserved)</text>
+    <rect x="466" y="257" width="10" height="10" rx="2" fill="#2563eb"/>
+    <text x="482" y="266" font-size="11" fill="#64748b">Spent</text>
+    <rect x="528" y="257" width="10" height="10" rx="2" fill="#f59e0b"/>
+    <text x="544" y="266" font-size="11" fill="#64748b">Reserved</text>
+
+    <!-- ENG-03 -->
+    <text x="68" y="298" font-size="12" font-weight="600" fill="#1e293b">ENG-03 — Platform Engineering</text>
+    <text x="610" y="298" font-size="11.5" font-weight="600" fill="#475569" text-anchor="end">78.4% of $1,600,000</text>
+    <rect x="68" y="305" width="542" height="10" rx="5" fill="#e2e8f0"/>
+    <rect x="68" y="305" width="310" height="10" rx="5" fill="url(#barSpent)"/>
+    <rect x="378" y="305" width="115" height="10" rx="3" fill="url(#barReserved)"/>
+
+    <!-- OPS-01 -->
+    <text x="68" y="338" font-size="12" font-weight="600" fill="#1e293b">OPS-01 — Global Operations</text>
+    <text x="610" y="338" font-size="11.5" font-weight="600" fill="#475569" text-anchor="end">64.2% of $1,400,000</text>
+    <rect x="68" y="345" width="542" height="10" rx="5" fill="#e2e8f0"/>
+    <rect x="68" y="345" width="265" height="10" rx="5" fill="url(#barSpent)"/>
+    <rect x="333" y="345" width="83" height="10" rx="3" fill="url(#barReserved)"/>
+
+    <!-- IT-04 -->
+    <text x="68" y="378" font-size="12" font-weight="600" fill="#1e293b">IT-04 — Cloud Infrastructure</text>
+    <text x="610" y="378" font-size="11.5" font-weight="600" fill="#475569" text-anchor="end">59.0% of $1,100,000</text>
+    <rect x="68" y="385" width="542" height="10" rx="5" fill="#e2e8f0"/>
+    <rect x="68" y="385" width="230" height="10" rx="5" fill="url(#barSpent)"/>
+    <rect x="298" y="385" width="90" height="10" rx="3" fill="url(#barReserved)"/>
+
+    <!-- FIN-02 -->
+    <text x="68" y="416" font-size="12" font-weight="600" fill="#1e293b">FIN-02 — Corporate FP&amp;A</text>
+    <text x="610" y="416" font-size="11.5" font-weight="600" fill="#475569" text-anchor="end">46.5% of $700,000</text>
+    <rect x="68" y="422" width="542" height="10" rx="5" fill="#e2e8f0"/>
+    <rect x="68" y="422" width="185" height="10" rx="5" fill="url(#barSpent)"/>
+    <rect x="253" y="422" width="67" height="10" rx="3" fill="url(#barReserved)"/>
+
+    <!-- Right: Monthly Cashflow SVG Chart -->
+    <rect x="648" y="244" width="584" height="196" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+    <text x="668" y="270" font-size="13.5" font-weight="700" fill="#0f172a">Monthly Commitments vs. Settled Expenses (FY 2026)</text>
+    <line x1="668" y1="406" x2="1212" y2="406" stroke="#cbd5e1" stroke-width="1"/>
+    <line x1="668" y1="356" x2="1212" y2="356" stroke="#f1f5f9" stroke-width="1"/>
+    <line x1="668" y1="306" x2="1212" y2="306" stroke="#f1f5f9" stroke-width="1"/>
+
+    <!-- 8 Monthly Bar Pairs -->
+    <g>
+      <rect x="684" y="340" width="18" height="66" rx="3" fill="#93c5fd"/><rect x="704" y="354" width="18" height="52" rx="3" fill="#2563eb"/><text x="703" y="422" font-size="10.5" fill="#64748b" text-anchor="middle">Jan</text>
+      <rect x="750" y="328" width="18" height="78" rx="3" fill="#93c5fd"/><rect x="770" y="344" width="18" height="62" rx="3" fill="#2563eb"/><text x="769" y="422" font-size="10.5" fill="#64748b" text-anchor="middle">Feb</text>
+      <rect x="816" y="312" width="18" height="94" rx="3" fill="#93c5fd"/><rect x="836" y="330" width="18" height="76" rx="3" fill="#2563eb"/><text x="835" y="422" font-size="10.5" fill="#64748b" text-anchor="middle">Mar</text>
+      <rect x="882" y="322" width="18" height="84" rx="3" fill="#93c5fd"/><rect x="902" y="338" width="18" height="68" rx="3" fill="#2563eb"/><text x="901" y="422" font-size="10.5" fill="#64748b" text-anchor="middle">Apr</text>
+      <rect x="948" y="302" width="18" height="104" rx="3" fill="#93c5fd"/><rect x="968" y="318" width="18" height="88" rx="3" fill="#2563eb"/><text x="967" y="422" font-size="10.5" fill="#64748b" text-anchor="middle">May</text>
+      <rect x="1014" y="292" width="18" height="114" rx="3" fill="#93c5fd"/><rect x="1034" y="310" width="18" height="96" rx="3" fill="#2563eb"/><text x="1033" y="422" font-size="10.5" fill="#64748b" text-anchor="middle">Jun</text>
+      <rect x="1080" y="308" width="18" height="98" rx="3" fill="#93c5fd"/><rect x="1100" y="324" width="18" height="82" rx="3" fill="#2563eb"/><text x="1099" y="422" font-size="10.5" fill="#64748b" text-anchor="middle">Jul</text>
+      <rect x="1146" y="286" width="18" height="120" rx="3" fill="#93c5fd"/><rect x="1166" y="304" width="18" height="102" rx="3" fill="#2563eb"/><text x="1165" y="422" font-size="10.5" fill="#64748b" text-anchor="middle">Aug</text>
+    </g>
+  </g>
+
+  <!-- BOTTOM ROW: Budget Burn-Rate Forecast + Multi-Level Approval Simulator -->
+  <g font-family="Segoe UI, Inter, Arial, sans-serif">
+    <!-- Bottom Left: Budget Burn-Rate Forecast (/forecast) -->
+    <rect x="48" y="456" width="664" height="260" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+    <text x="68" y="484" font-size="14" font-weight="700" fill="#0f172a">Budget Burn-Rate Forecast &amp; EOY Scorecard</text>
+    <rect x="598" y="468" width="96" height="22" rx="11" fill="#eff6ff" stroke="#bfdbfe"/>
+    <text x="646" y="483" font-size="11" font-weight="600" fill="#1d4ed8" text-anchor="middle">/forecast</text>
+
+    <!-- Table Header -->
+    <rect x="66" y="500" width="628" height="28" rx="5" fill="#f1f5f9"/>
+    <g font-size="11" font-weight="700" fill="#475569">
+      <text x="78" y="518">DEPT</text>
+      <text x="172" y="518">MONTHLY BURN</text>
+      <text x="296" y="518">PROJECTED EOY</text>
+      <text x="424" y="518">VARIANCE</text>
+      <text x="518" y="518">RUNWAY</text>
+      <text x="602" y="518">RISK</text>
+    </g>
+
+    <!-- Row 1: ENG-03 OverrunRisk -->
+    <text x="78" y="552" font-size="12" font-weight="700" fill="#0f172a">ENG-03</text>
+    <text x="172" y="552" font-size="12" fill="#334155">$156,800 / mo</text>
+    <text x="296" y="552" font-size="12" font-weight="600" fill="#0f172a">$1,881,600</text>
+    <text x="424" y="552" font-size="12" font-weight="700" fill="#dc2626">-$281,600</text>
+    <text x="518" y="552" font-size="12" fill="#334155">2.2 mo</text>
+    <rect x="594" y="537" width="88" height="22" rx="11" fill="#fef2f2" stroke="#fecaca"/>
+    <text x="638" y="552" font-size="10.5" font-weight="700" fill="#b91c1c" text-anchor="middle">OverrunRisk</text>
+    <line x1="66" y1="568" x2="694" y2="568" stroke="#f1f5f9"/>
+
+    <!-- Row 2: OPS-01 Watch -->
+    <text x="78" y="596" font-size="12" font-weight="700" fill="#0f172a">OPS-01</text>
+    <text x="172" y="596" font-size="12" fill="#334155">$112,350 / mo</text>
+    <text x="296" y="596" font-size="12" font-weight="600" fill="#0f172a">$1,348,200</text>
+    <text x="424" y="596" font-size="12" font-weight="700" fill="#d97706">+$51,800</text>
+    <text x="518" y="596" font-size="12" fill="#334155">4.5 mo</text>
+    <rect x="594" y="581" width="88" height="22" rx="11" fill="#fffbeb" stroke="#fde68a"/>
+    <text x="638" y="596" font-size="10.5" font-weight="700" fill="#b45309" text-anchor="middle">Watch</text>
+    <line x1="66" y1="612" x2="694" y2="612" stroke="#f1f5f9"/>
+
+    <!-- Row 3: IT-04 Healthy -->
+    <text x="78" y="640" font-size="12" font-weight="700" fill="#0f172a">IT-04</text>
+    <text x="172" y="640" font-size="12" fill="#334155">$81,125 / mo</text>
+    <text x="296" y="640" font-size="12" font-weight="600" fill="#0f172a">$973,500</text>
+    <text x="424" y="640" font-size="12" font-weight="700" fill="#059669">+$126,500</text>
+    <text x="518" y="640" font-size="12" fill="#334155">5.6 mo</text>
+    <rect x="594" y="625" width="88" height="22" rx="11" fill="#ecfdf5" stroke="#a7f3d0"/>
+    <text x="638" y="640" font-size="10.5" font-weight="700" fill="#047857" text-anchor="middle">Healthy</text>
+    <line x1="66" y1="656" x2="694" y2="656" stroke="#f1f5f9"/>
+
+    <!-- Row 4: FIN-02 Healthy -->
+    <text x="78" y="684" font-size="12" font-weight="700" fill="#0f172a">FIN-02</text>
+    <text x="172" y="684" font-size="12" fill="#334155">$40,680 / mo</text>
+    <text x="296" y="684" font-size="12" font-weight="600" fill="#0f172a">$488,160</text>
+    <text x="424" y="684" font-size="12" font-weight="700" fill="#059669">+$211,840</text>
+    <text x="518" y="684" font-size="12" fill="#334155">9.2 mo</text>
+    <rect x="594" y="669" width="88" height="22" rx="11" fill="#ecfdf5" stroke="#a7f3d0"/>
+    <text x="638" y="684" font-size="10.5" font-weight="700" fill="#047857" text-anchor="middle">Healthy</text>
+
+    <!-- Bottom Right: Multi-Level Approval Simulator (/approvals) -->
+    <rect x="730" y="456" width="502" height="260" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+    <text x="750" y="484" font-size="14" font-weight="700" fill="#0f172a">Multi-Level Approval Simulator</text>
+    <rect x="1116" y="468" width="96" height="22" rx="11" fill="#eff6ff" stroke="#bfdbfe"/>
+    <text x="1164" y="483" font-size="11" font-weight="600" fill="#1d4ed8" text-anchor="middle">/approvals</text>
+
+    <!-- Simulator Controls -->
+    <rect x="750" y="500" width="164" height="34" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+    <text x="764" y="521" font-size="12" font-weight="600" fill="#1e293b">ENG-03 — Platform</text>
+
+    <rect x="926" y="500" width="132" height="34" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+    <text x="940" y="521" font-size="12" font-weight="600" fill="#0f172a">$75,000.00</text>
+
+    <rect x="1070" y="500" width="142" height="34" rx="7" fill="#2563eb"/>
+    <text x="1141" y="521" font-size="12" font-weight="600" fill="#ffffff" text-anchor="middle">Simulate Routing</text>
+
+    <!-- Routing Result Card -->
+    <rect x="750" y="548" width="462" height="150" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+    <text x="768" y="570" font-size="10.5" font-weight="700" fill="#64748b">ROUTING OUTCOME</text>
+    <text x="768" y="592" font-size="16" font-weight="700" fill="#0f172a">ENG-03 • $75,000.00</text>
+
+    <rect x="962" y="562" width="154" height="22" rx="11" fill="#dbeafe"/>
+    <text x="1039" y="577" font-size="10.5" font-weight="700" fill="#1e40af" text-anchor="middle">MatchedDepartmentPolicy</text>
+
+    <rect x="962" y="590" width="154" height="22" rx="11" fill="#fee2e2"/>
+    <text x="1039" y="605" font-size="10.5" font-weight="700" fill="#b91c1c" text-anchor="middle">Executive Sign-Off</text>
+
+    <line x1="768" y1="624" x2="1194" y2="624" stroke="#e2e8f0"/>
+
+    <text x="768" y="646" font-size="10.5" font-weight="700" fill="#64748b">REQUIRED APPROVER ROLE</text>
+    <text x="768" y="666" font-size="13" font-weight="700" fill="#0f172a">Admin (Dual Control)</text>
+
+    <text x="962" y="646" font-size="10.5" font-weight="700" fill="#64748b">SLA ESCALATION</text>
+    <text x="962" y="666" font-size="13" font-weight="700" fill="#0f172a">24h Target</text>
+
+    <text x="1086" y="646" font-size="10.5" font-weight="700" fill="#64748b">AUDIT TRAIL</text>
+    <text x="1086" y="666" font-size="13" font-weight="700" fill="#059669">Immutable</text>
+  </g>
+</svg>
