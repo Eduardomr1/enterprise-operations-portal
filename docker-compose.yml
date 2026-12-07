@@ -79,5 +79,19 @@ services:
     ports:
       - "5200:8081"
 
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: opscore-prometheus
+    depends_on:
+      opscore-api:
+        condition: service_healthy
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+    ports:
+      - "9090:9090"
+
 volumes:
   opscore_sql_data:

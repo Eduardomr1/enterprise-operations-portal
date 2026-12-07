@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using OpsCore.Api.Filters;
 using OpsCore.Api.Middleware;
+using OpsCore.Api.Observability;
 using OpsCore.Application;
 using OpsCore.Infrastructure;
 using OpsCore.Infrastructure.Persistence;
@@ -9,6 +10,8 @@ using OpsCore.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -68,6 +71,18 @@ builder.Services.AddCors(options =>
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<OpsCoreDbContext>("database");
 
+builder.Services.AddSingleton<OpsCoreMetrics>();
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource.AddService("OpsCore.Api", serviceVersion: "1.0.0"))
+    .WithMetrics(metrics =>
+    {
+        metrics
+            .AddMeter(OpsCoreMetrics.MeterName)
+            .AddAspNetCoreInstrumentation()
+            .AddHttpClientInstrumentation()
+            .AddPrometheusExporter();
+    });
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -96,6 +111,7 @@ builder.Services.AddSwaggerGen(options =>
 var app = builder.Build();
 
 app.UseMiddleware<CorrelationIdMiddleware>();
+app.UseMiddleware<ObservabilityMetricsMiddleware>();
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled", true))
@@ -114,12 +130,14 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHealthChecks("/health");
+app.MapPrometheusScrapingEndpoint("/metrics").AllowAnonymous();
 app.MapGet("/", () => Results.Ok(new
 {
     service = "OpsCore Enterprise Operations Portal API",
     version = "1.0.0",
     docs = "/swagger",
-    health = "/health"
+    health = "/health",
+    metrics = "/metrics"
 }));
 
 if (app.Configuration.GetValue("Database:SeedOnStartup", true))
