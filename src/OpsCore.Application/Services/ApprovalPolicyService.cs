@@ -11,6 +11,8 @@ public interface IApprovalPolicyService
     Task<IReadOnlyList<ApprovalPolicyDto>> GetAllAsync(string? departmentCode = null, CancellationToken cancellationToken = default);
     Task<ApprovalPolicyDto> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<ApprovalPolicyDto> CreateAsync(CreateApprovalPolicyRequest request, string actorName, string? actorEmail = null, CancellationToken cancellationToken = default);
+    Task<ApprovalPolicyDto> ConfigureDelegationAsync(Guid id, ConfigureApprovalDelegationRequest request, string actorName, string? actorEmail = null, CancellationToken cancellationToken = default);
+    Task<ApprovalPolicyDto> ClearDelegationAsync(Guid id, string actorName, string? actorEmail = null, CancellationToken cancellationToken = default);
     Task<ApprovalEvaluationResult> EvaluateAsync(EvaluateApprovalRequest request, DateTime? evaluatedAtUtc = null, CancellationToken cancellationToken = default);
 }
 
@@ -96,20 +98,93 @@ public sealed class ApprovalPolicyService(
         }, cancellationToken);
     }
 
+    public async Task<ApprovalPolicyDto> ConfigureDelegationAsync(
+        Guid id,
+        ConfigureApprovalDelegationRequest request,
+        string actorName,
+        string? actorEmail = null,
+        CancellationToken cancellationToken = default)
+    {
+        return await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var policy = await policyRepository.GetByIdAsync(id, ct)
+                ?? throw new NotFoundException(nameof(ApprovalPolicy), id);
+
+            policy.ConfigureDelegation(
+                request.DelegateApproverEmail,
+                request.StartsAtUtc,
+                request.EndsAtUtc,
+                request.Reason);
+
+            await auditService.RecordAsync(
+                AuditCategory.Finance,
+                "ApprovalPolicy.DelegationConfigured",
+                nameof(ApprovalPolicy),
+                policy.Id.ToString(),
+                actorName,
+                actorEmail,
+                FormattableString.Invariant(
+                    $"Configured out-of-office delegation on {policy.DepartmentCode} ({policy.MinAmount:F2} - {policy.MaxAmount:F2}) to {policy.DelegateApproverEmail} from {policy.DelegationStartsAtUtc:O} to {policy.DelegationEndsAtUtc:O}."),
+                new
+                {
+                    policy.DepartmentCode,
+                    policy.DelegateApproverEmail,
+                    policy.DelegationStartsAtUtc,
+                    policy.DelegationEndsAtUtc,
+                    policy.DelegationReason
+                },
+                ct);
+
+            await unitOfWork.SaveChangesAsync(ct);
+            return MapDto(policy);
+        }, cancellationToken);
+    }
+
+    public async Task<ApprovalPolicyDto> ClearDelegationAsync(
+        Guid id,
+        string actorName,
+        string? actorEmail = null,
+        CancellationToken cancellationToken = default)
+    {
+        return await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var policy = await policyRepository.GetByIdAsync(id, ct)
+                ?? throw new NotFoundException(nameof(ApprovalPolicy), id);
+
+            var previousDelegate = policy.DelegateApproverEmail;
+            policy.ClearDelegation();
+
+            await auditService.RecordAsync(
+                AuditCategory.Finance,
+                "ApprovalPolicy.DelegationCleared",
+                nameof(ApprovalPolicy),
+                policy.Id.ToString(),
+                actorName,
+                actorEmail,
+                $"Cleared out-of-office delegation on {policy.DepartmentCode} policy (previous delegate: {previousDelegate ?? "none"}).",
+                new { policy.DepartmentCode, PreviousDelegate = previousDelegate },
+                ct);
+
+            await unitOfWork.SaveChangesAsync(ct);
+            return MapDto(policy);
+        }, cancellationToken);
+    }
+
     public async Task<ApprovalEvaluationResult> EvaluateAsync(
         EvaluateApprovalRequest request,
         DateTime? evaluatedAtUtc = null,
         CancellationToken cancellationToken = default)
     {
         var allActive = await policyRepository.GetAllAsync(departmentCode: null, activeOnly: true, cancellationToken);
-        return EvaluatePolicies(allActive, request.DepartmentCode, request.Amount, evaluatedAtUtc);
+        return EvaluatePolicies(allActive, request.DepartmentCode, request.Amount, evaluatedAtUtc, request.RequesterEmail);
     }
 
     public static ApprovalEvaluationResult EvaluatePolicies(
         IEnumerable<ApprovalPolicy> policies,
         string departmentCode,
         decimal amount,
-        DateTime? evaluatedAtUtc = null)
+        DateTime? evaluatedAtUtc = null,
+        string? requesterEmail = null)
     {
         if (string.IsNullOrWhiteSpace(departmentCode))
         {
@@ -141,19 +216,11 @@ public sealed class ApprovalPolicyService(
 
         if (departmentMatch is not null)
         {
-            var status = string.Equals(normalizedDepartment, GlobalDepartmentCode, StringComparison.OrdinalIgnoreCase)
+            var baseStatus = string.Equals(normalizedDepartment, GlobalDepartmentCode, StringComparison.OrdinalIgnoreCase)
                 ? "MatchedGlobalPolicy"
                 : "MatchedDepartmentPolicy";
 
-            return new ApprovalEvaluationResult(
-                roundedAmount,
-                normalizedDepartment,
-                departmentMatch.Id,
-                departmentMatch.RequiredApproverRole,
-                departmentMatch.RequiresExecutiveSignOff,
-                departmentMatch.SlaHours,
-                now.AddHours(departmentMatch.SlaHours),
-                status);
+            return BuildEvaluationResult(departmentMatch, normalizedDepartment, roundedAmount, now, baseStatus, requesterEmail);
         }
 
         if (!string.Equals(normalizedDepartment, GlobalDepartmentCode, StringComparison.OrdinalIgnoreCase))
@@ -164,15 +231,7 @@ public sealed class ApprovalPolicyService(
 
             if (globalFallback is not null)
             {
-                return new ApprovalEvaluationResult(
-                    roundedAmount,
-                    normalizedDepartment,
-                    globalFallback.Id,
-                    globalFallback.RequiredApproverRole,
-                    globalFallback.RequiresExecutiveSignOff,
-                    globalFallback.SlaHours,
-                    now.AddHours(globalFallback.SlaHours),
-                    "MatchedGlobalFallback");
+                return BuildEvaluationResult(globalFallback, normalizedDepartment, roundedAmount, now, "MatchedGlobalFallback", requesterEmail);
             }
         }
 
@@ -187,6 +246,59 @@ public sealed class ApprovalPolicyService(
             "UnmatchedEscalation");
     }
 
+    private static ApprovalEvaluationResult BuildEvaluationResult(
+        ApprovalPolicy matched,
+        string normalizedDepartment,
+        decimal roundedAmount,
+        DateTime now,
+        string baseStatus,
+        string? requesterEmail)
+    {
+        if (matched.HasActiveDelegation(now))
+        {
+            if (matched.ViolatesSeparationOfDuties(requesterEmail, now))
+            {
+                return new ApprovalEvaluationResult(
+                    roundedAmount,
+                    normalizedDepartment,
+                    matched.Id,
+                    UnmatchedFallbackRole,
+                    true,
+                    matched.SlaHours,
+                    now.AddHours(matched.SlaHours),
+                    "SoDViolationEscalated",
+                    IsDelegated: false,
+                    EffectiveApproverEmail: null,
+                    SeparationOfDutiesViolation: true,
+                    RoutingNotes: $"Separation of Duties violation: requester '{requesterEmail!.Trim().ToLowerInvariant()}' cannot self-approve via active delegation; escalated to {UnmatchedFallbackRole}.");
+            }
+
+            return new ApprovalEvaluationResult(
+                roundedAmount,
+                normalizedDepartment,
+                matched.Id,
+                matched.RequiredApproverRole,
+                matched.RequiresExecutiveSignOff,
+                matched.SlaHours,
+                now.AddHours(matched.SlaHours),
+                $"{baseStatus}Delegated",
+                IsDelegated: true,
+                EffectiveApproverEmail: matched.DelegateApproverEmail,
+                SeparationOfDutiesViolation: false,
+                RoutingNotes: $"Delegated to {matched.DelegateApproverEmail} until {matched.DelegationEndsAtUtc:yyyy-MM-dd HH:mm} UTC ({matched.DelegationReason}).");
+        }
+
+        return new ApprovalEvaluationResult(
+            roundedAmount,
+            normalizedDepartment,
+            matched.Id,
+            matched.RequiredApproverRole,
+            matched.RequiresExecutiveSignOff,
+            matched.SlaHours,
+            now.AddHours(matched.SlaHours),
+            baseStatus);
+    }
+
     private static ApprovalPolicyDto MapDto(ApprovalPolicy p) =>
         new(
             p.Id,
@@ -197,5 +309,9 @@ public sealed class ApprovalPolicyService(
             p.SlaHours,
             p.RequiresExecutiveSignOff,
             p.IsActive,
-            p.CreatedAtUtc);
+            p.CreatedAtUtc,
+            p.DelegateApproverEmail,
+            p.DelegationStartsAtUtc,
+            p.DelegationEndsAtUtc,
+            p.DelegationReason);
 }

@@ -11,6 +11,8 @@ public sealed class OpsCoreMetrics : IDisposable
     private readonly Counter<long> _requestsObserved;
     private readonly Counter<long> _orderWorkflowEvents;
     private readonly Counter<long> _approvalEvaluations;
+    private readonly Counter<long> _approvalsRouted;
+    private readonly Counter<long> _webhookReplays;
     private readonly Histogram<double> _requestDurationMs;
 
     public OpsCoreMetrics()
@@ -31,6 +33,16 @@ public sealed class OpsCoreMetrics : IDisposable
             name: "opscore_approvals_evaluations",
             unit: "{evaluation}",
             description: "Approval policy evaluations executed by OpsCore.");
+
+        _approvalsRouted = _meter.CreateCounter<long>(
+            name: "opscore_approvals_routed",
+            unit: "{approval}",
+            description: "Approval policy routing decisions (including delegated and SoD-escalated routes).");
+
+        _webhookReplays = _meter.CreateCounter<long>(
+            name: "opscore_webhook_replay",
+            unit: "{replay}",
+            description: "Dead-letter webhook replay operations executed by OpsCore.");
 
         _requestDurationMs = _meter.CreateHistogram<double>(
             name: "opscore_api_request_duration_ms",
@@ -65,6 +77,30 @@ public sealed class OpsCoreMetrics : IDisposable
         };
 
         _approvalEvaluations.Add(1, tags);
+    }
+
+    public void RecordApprovalRouted(string departmentCode, string policyStatus, bool isDelegated, bool sodViolation)
+    {
+        var tags = new TagList
+        {
+            { "department", departmentCode },
+            { "policy_status", policyStatus },
+            { "delegated", isDelegated },
+            { "sod_violation", sodViolation }
+        };
+
+        _approvalsRouted.Add(1, tags);
+    }
+
+    public void RecordWebhookReplay(string provider, string outcome)
+    {
+        var tags = new TagList
+        {
+            { "provider", provider },
+            { "outcome", outcome }
+        };
+
+        _webhookReplays.Add(1, tags);
     }
 
     public void Dispose() => _meter.Dispose();

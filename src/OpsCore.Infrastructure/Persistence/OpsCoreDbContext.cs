@@ -356,6 +356,8 @@ public sealed class OpsCoreDbContext(DbContextOptions<OpsCoreDbContext> options)
         entity.Property(x => x.SlaHours).IsRequired();
         entity.Property(x => x.RequiresExecutiveSignOff).IsRequired();
         entity.Property(x => x.IsActive).IsRequired();
+        entity.Property(x => x.DelegateApproverEmail).HasMaxLength(256);
+        entity.Property(x => x.DelegationReason).HasMaxLength(300);
 
         entity.HasIndex(x => new { x.DepartmentCode, x.IsActive, x.MinAmount, x.MaxAmount })
             .HasDatabaseName("IX_ApprovalPolicies_Dept_Active_Range");

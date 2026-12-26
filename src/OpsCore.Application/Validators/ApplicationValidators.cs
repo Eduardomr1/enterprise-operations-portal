@@ -274,5 +274,30 @@ public sealed class EvaluateApprovalRequestValidator : AbstractValidator<Evaluat
         RuleFor(x => x.Amount)
             .GreaterThanOrEqualTo(0m)
             .LessThanOrEqualTo(1_000_000_000m);
+
+        RuleFor(x => x.RequesterEmail)
+            .EmailAddress()
+            .MaximumLength(256)
+            .When(x => !string.IsNullOrWhiteSpace(x.RequesterEmail));
+    }
+}
+
+public sealed class ConfigureApprovalDelegationRequestValidator : AbstractValidator<ConfigureApprovalDelegationRequest>
+{
+    public ConfigureApprovalDelegationRequestValidator()
+    {
+        RuleFor(x => x.DelegateApproverEmail)
+            .NotEmpty()
+            .EmailAddress()
+            .MaximumLength(256);
+
+        RuleFor(x => x.EndsAtUtc)
+            .GreaterThan(x => x.StartsAtUtc)
+            .WithMessage("Delegation end time must be strictly after start time.");
+
+        RuleFor(x => x.Reason)
+            .NotEmpty()
+            .MinimumLength(3)
+            .MaximumLength(300);
     }
 }

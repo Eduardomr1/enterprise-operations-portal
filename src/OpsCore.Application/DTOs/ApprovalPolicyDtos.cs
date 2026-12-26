@@ -9,7 +9,11 @@ public sealed record ApprovalPolicyDto(
     int SlaHours,
     bool RequiresExecutiveSignOff,
     bool IsActive,
-    DateTime CreatedAtUtc);
+    DateTime CreatedAtUtc,
+    string? DelegateApproverEmail = null,
+    DateTime? DelegationStartsAtUtc = null,
+    DateTime? DelegationEndsAtUtc = null,
+    string? DelegationReason = null);
 
 public sealed record CreateApprovalPolicyRequest(
     string DepartmentCode,
@@ -19,9 +23,16 @@ public sealed record CreateApprovalPolicyRequest(
     int SlaHours,
     bool RequiresExecutiveSignOff);
 
+public sealed record ConfigureApprovalDelegationRequest(
+    string DelegateApproverEmail,
+    DateTime StartsAtUtc,
+    DateTime EndsAtUtc,
+    string Reason);
+
 public sealed record EvaluateApprovalRequest(
     string DepartmentCode,
-    decimal Amount);
+    decimal Amount,
+    string? RequesterEmail = null);
 
 public sealed record ApprovalEvaluationResult(
     decimal Amount,
@@ -31,4 +42,8 @@ public sealed record ApprovalEvaluationResult(
     bool RequiresExecutiveSignOff,
     int SlaHours,
     DateTime EscalationDeadlineUtc,
-    string PolicyStatus);
+    string PolicyStatus,
+    bool IsDelegated = false,
+    string? EffectiveApproverEmail = null,
+    bool SeparationOfDutiesViolation = false,
+    string? RoutingNotes = null);

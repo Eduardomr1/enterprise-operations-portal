@@ -125,4 +125,122 @@ public sealed class ApprovalPolicyTests
         evalResult.Errors.Should().Contain(e => e.PropertyName == nameof(EvaluateApprovalRequest.DepartmentCode));
         evalResult.Errors.Should().Contain(e => e.PropertyName == nameof(EvaluateApprovalRequest.Amount));
     }
+
+    [Fact]
+    public void EvaluatePolicies_ActiveDelegationWithDifferentRequester_RoutesToDelegate()
+    {
+        var policy = new ApprovalPolicy("ENG-03", 0m, 25_000m, "OperationsManager", 12, false);
+        policy.ConfigureDelegation(
+            "delegate.approver@opscore.local",
+            FixedUtcNow.AddHours(-2),
+            FixedUtcNow.AddHours(24),
+            "Primary approver out of office");
+
+        var result = ApprovalPolicyService.EvaluatePolicies(
+            [policy],
+            "ENG-03",
+            12_000m,
+            FixedUtcNow,
+            requesterEmail: "requester@opscore.local");
+
+        result.PolicyStatus.Should().Be("MatchedDepartmentPolicyDelegated");
+        result.IsDelegated.Should().BeTrue();
+        result.EffectiveApproverEmail.Should().Be("delegate.approver@opscore.local");
+        result.SeparationOfDutiesViolation.Should().BeFalse();
+        result.RequiredApproverRole.Should().Be("OperationsManager");
+        result.RequiresExecutiveSignOff.Should().BeFalse();
+    }
+
+    [Fact]
+    public void EvaluatePolicies_ActiveDelegationMatchingRequester_BlocksSelfApprovalAndEscalatesForSoD()
+    {
+        var policy = new ApprovalPolicy("ENG-03", 0m, 25_000m, "OperationsManager", 12, false);
+        policy.ConfigureDelegation(
+            "ops.manager@opscore.local",
+            FixedUtcNow.AddHours(-1),
+            FixedUtcNow.AddHours(48),
+            "Out-of-office delegation");
+
+        var result = ApprovalPolicyService.EvaluatePolicies(
+            [policy],
+            "ENG-03",
+            15_000m,
+            FixedUtcNow,
+            requesterEmail: "OPS.MANAGER@opscore.local");
+
+        result.PolicyStatus.Should().Be("SoDViolationEscalated");
+        result.IsDelegated.Should().BeFalse();
+        result.EffectiveApproverEmail.Should().BeNull();
+        result.SeparationOfDutiesViolation.Should().BeTrue();
+        result.RequiredApproverRole.Should().Be("ExecutiveCommittee");
+        result.RequiresExecutiveSignOff.Should().BeTrue();
+        result.RoutingNotes.Should().Contain("Separation of Duties");
+    }
+
+    [Fact]
+    public void EvaluatePolicies_ExpiredDelegation_IgnoresDelegateAndUsesStandardRole()
+    {
+        var policy = new ApprovalPolicy("ENG-03", 0m, 25_000m, "OperationsManager", 12, false);
+        policy.ConfigureDelegation(
+            "delegate.approver@opscore.local",
+            FixedUtcNow.AddDays(-5),
+            FixedUtcNow.AddDays(-1),
+            "Completed vacation");
+
+        var result = ApprovalPolicyService.EvaluatePolicies(
+            [policy],
+            "ENG-03",
+            10_000m,
+            FixedUtcNow,
+            requesterEmail: "requester@opscore.local");
+
+        result.PolicyStatus.Should().Be("MatchedDepartmentPolicy");
+        result.IsDelegated.Should().BeFalse();
+        result.EffectiveApproverEmail.Should().BeNull();
+        result.SeparationOfDutiesViolation.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("", 0, 24, "OOO", "approval_policy.invalid_delegate_email")]
+    [InlineData("not-an-email", 0, 24, "OOO", "approval_policy.invalid_delegate_email")]
+    [InlineData("delegate@opscore.local", 10, 5, "OOO", "approval_policy.invalid_delegation_window")]
+    [InlineData("delegate@opscore.local", 10, 10, "OOO", "approval_policy.invalid_delegation_window")]
+    [InlineData("delegate@opscore.local", 0, 24, "", "approval_policy.invalid_delegation_reason")]
+    public void ConfigureDelegation_InvalidInputs_ThrowsBusinessRuleValidationException(
+        string email,
+        int startOffsetHours,
+        int endOffsetHours,
+        string reason,
+        string expectedErrorCode)
+    {
+        var policy = new ApprovalPolicy("OPS-01", 0m, 10_000m, "OperationsManager", 24, false);
+
+        var act = () => policy.ConfigureDelegation(
+            email,
+            FixedUtcNow.AddHours(startOffsetHours),
+            FixedUtcNow.AddHours(endOffsetHours),
+            reason);
+
+        act.Should()
+            .Throw<BusinessRuleValidationException>()
+            .Which.ErrorCode.Should().Be(expectedErrorCode);
+    }
+
+    [Fact]
+    public void ConfigureApprovalDelegationRequestValidator_RejectsInvalidRequest()
+    {
+        var validator = new ConfigureApprovalDelegationRequestValidator();
+        var invalid = new ConfigureApprovalDelegationRequest(
+            "bad-email",
+            FixedUtcNow.AddHours(4),
+            FixedUtcNow.AddHours(2),
+            "");
+
+        var result = validator.Validate(invalid);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(e => e.PropertyName == nameof(ConfigureApprovalDelegationRequest.DelegateApproverEmail));
+        result.Errors.Should().Contain(e => e.PropertyName == nameof(ConfigureApprovalDelegationRequest.EndsAtUtc));
+        result.Errors.Should().Contain(e => e.PropertyName == nameof(ConfigureApprovalDelegationRequest.Reason));
+    }
 }

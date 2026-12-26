@@ -142,6 +142,15 @@ public sealed class OpsCoreApiClient(HttpClient httpClient, AuthSessionState ses
     public Task<WebhookDeliveryLogDto> RetryWebhookDeliveryAsync(Guid deliveryId, CancellationToken ct = default) =>
         PostJsonAsync<WebhookDeliveryLogDto>($"api/v1/webhooks/deliveries/{deliveryId}/retry", new { }, ct);
 
+    public Task<IReadOnlyList<WebhookDeliveryLogDto>> GetDeadLetterWebhooksAsync(Guid? subscriptionId = null, int limit = 50, CancellationToken ct = default)
+    {
+        var qs = BuildQuery(("subscriptionId", subscriptionId?.ToString()), ("limit", limit.ToString()));
+        return GetJsonAsync<IReadOnlyList<WebhookDeliveryLogDto>>($"api/v1/webhooks/dlq{qs}", ct);
+    }
+
+    public Task<WebhookDeadLetterReplayResultDto> ReplayDeadLetterWebhookAsync(Guid deliveryId, CancellationToken ct = default) =>
+        PostJsonAsync<WebhookDeadLetterReplayResultDto>($"api/v1/webhooks/dlq/{deliveryId}/replay", new { }, ct);
+
     public Task<PagedResult<AuditEventDto>> GetAuditEventsAsync(AuditFilterQuery query, CancellationToken ct = default)
     {
         var qs = BuildAuditQuery(query, includePaging: true);
@@ -202,6 +211,15 @@ public sealed class OpsCoreApiClient(HttpClient httpClient, AuthSessionState ses
 
     public Task<ApprovalPolicyDto> CreateApprovalPolicyAsync(CreateApprovalPolicyRequest request, CancellationToken ct = default) =>
         PostJsonAsync<ApprovalPolicyDto>("api/v1/approval-policies", request, ct);
+
+    public Task<ApprovalPolicyDto> ConfigureApprovalDelegationAsync(Guid policyId, ConfigureApprovalDelegationRequest request, CancellationToken ct = default) =>
+        PutJsonAsync<ApprovalPolicyDto>($"api/v1/approval-policies/{policyId}/delegation", request, ct);
+
+    public async Task<ApprovalPolicyDto> ClearApprovalDelegationAsync(Guid policyId, CancellationToken ct = default)
+    {
+        using var response = await SendAuthorizedAsync(HttpMethod.Delete, $"api/v1/approval-policies/{policyId}/delegation", null, ct);
+        return await ReadResponseAsync<ApprovalPolicyDto>(response, ct);
+    }
 
     public Task<ApprovalEvaluationResult> EvaluateApprovalAsync(EvaluateApprovalRequest request, CancellationToken ct = default) =>
         PostJsonAsync<ApprovalEvaluationResult>("api/v1/approval-policies/evaluate", request, ct);

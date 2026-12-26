@@ -92,5 +92,52 @@ public sealed class ApprovalPoliciesIntegrationTests(OpsCoreWebAppFactory factor
         fallbackEval.RequiresExecutiveSignOff.Should().BeTrue();
         fallbackEval.SlaHours.Should().Be(72);
         fallbackEval.PolicyStatus.Should().Be("MatchedGlobalFallback");
+
+        // 7. PUT /delegation -> configure out-of-office delegation on newly created OPS-01 tier
+        var delegationReq = new ConfigureApprovalDelegationRequest(
+            "ops.manager@opscore.local",
+            DateTime.UtcNow.AddHours(-1),
+            DateTime.UtcNow.AddHours(24),
+            "Director on annual leave");
+
+        var delResp = await client.PutAsJsonAsync($"/api/v1/approval-policies/{created.Id}/delegation", delegationReq, JsonOptions);
+        delResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var delegatedPolicy = await delResp.Content.ReadFromJsonAsync<ApprovalPolicyDto>(JsonOptions);
+        delegatedPolicy!.DelegateApproverEmail.Should().Be("ops.manager@opscore.local");
+
+        // 8. POST /evaluate with different requester -> routes to active delegate
+        var delegatedEvalResp = await client.PostAsJsonAsync(
+            "/api/v1/approval-policies/evaluate",
+            new EvaluateApprovalRequest("OPS-01", 15_000m, "fpna.analyst@opscore.local"),
+            JsonOptions);
+        delegatedEvalResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var delegatedEval = await delegatedEvalResp.Content.ReadFromJsonAsync<ApprovalEvaluationResult>(JsonOptions);
+        delegatedEval!.IsDelegated.Should().BeTrue();
+        delegatedEval.EffectiveApproverEmail.Should().Be("ops.manager@opscore.local");
+        delegatedEval.SeparationOfDutiesViolation.Should().BeFalse();
+        delegatedEval.PolicyStatus.Should().Be("MatchedDepartmentPolicyDelegated");
+
+        // 9. POST /evaluate when requester == delegate -> Separation of Duties violation escalates to ExecutiveCommittee
+        var sodEvalResp = await client.PostAsJsonAsync(
+            "/api/v1/approval-policies/evaluate",
+            new EvaluateApprovalRequest("OPS-01", 15_000m, "ops.manager@opscore.local"),
+            JsonOptions);
+        sodEvalResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var sodEval = await sodEvalResp.Content.ReadFromJsonAsync<ApprovalEvaluationResult>(JsonOptions);
+        sodEval!.SeparationOfDutiesViolation.Should().BeTrue();
+        sodEval.IsDelegated.Should().BeFalse();
+        sodEval.RequiredApproverRole.Should().Be("ExecutiveCommittee");
+        sodEval.RequiresExecutiveSignOff.Should().BeTrue();
+        sodEval.PolicyStatus.Should().Be("SoDViolationEscalated");
+
+        // 10. DELETE /delegation -> clears out-of-office delegation
+        var clearResp = await client.DeleteAsync($"/api/v1/approval-policies/{created.Id}/delegation");
+        clearResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var cleared = await clearResp.Content.ReadFromJsonAsync<ApprovalPolicyDto>(JsonOptions);
+        cleared!.DelegateApproverEmail.Should().BeNull();
+
+        // 11. Prometheus /metrics exposes opscore_approvals_routed_total
+        var metricsText = await client.GetStringAsync("/metrics");
+        metricsText.Should().Contain("opscore_approvals_routed");
     }
 }

@@ -80,6 +80,8 @@ else
 
                 <input class="input" type="number" min="0" step="100" @bind="_simAmount" placeholder="Amount (USD)" style="width:160px;" />
 
+                <input class="input" type="email" @bind="_simRequesterEmail" placeholder="Requester Email (SoD check)" style="width:220px;" />
+
                 <button class="btn btn-primary" disabled="@_evaluating" @onclick="EvaluateAsync">
                     @(_evaluating ? "Evaluating..." : "Simulate Routing")
                 </button>
@@ -126,7 +128,20 @@ else
                             <div style="color:var(--text-muted);font-size:11px;text-transform:uppercase;">Escalation Deadline (UTC)</div>
                             <strong>@_evaluation.EscalationDeadlineUtc.ToString("yyyy-MM-dd HH:mm") UTC</strong>
                         </div>
+                        @if (_evaluation.IsDelegated && !string.IsNullOrWhiteSpace(_evaluation.EffectiveApproverEmail))
+                        {
+                            <div>
+                                <div style="color:var(--text-muted);font-size:11px;text-transform:uppercase;">Active Delegate</div>
+                                <strong>@_evaluation.EffectiveApproverEmail</strong>
+                            </div>
+                        }
                     </div>
+                    @if (!string.IsNullOrWhiteSpace(_evaluation.RoutingNotes))
+                    {
+                        <div style="margin-top:10px;font-size:12px;color:@(_evaluation.SeparationOfDutiesViolation ? "var(--danger)" : "var(--text-secondary)");">
+                            @_evaluation.RoutingNotes
+                        </div>
+                    }
                 </div>
             }
         </section>
@@ -193,6 +208,7 @@ else
                             <th>Min Amount</th>
                             <th>Max Amount</th>
                             <th>Required Approver Role</th>
+                            <th>Active Delegation</th>
                             <th>SLA</th>
                             <th>Executive Sign-Off</th>
                             <th>Status</th>
@@ -212,6 +228,16 @@ else
                                 <td>@p.MinAmount.ToString("C2")</td>
                                 <td>@p.MaxAmount.ToString("C2")</td>
                                 <td><strong>@p.RequiredApproverRole</strong></td>
+                                <td>
+                                    @if (!string.IsNullOrWhiteSpace(p.DelegateApproverEmail))
+                                    {
+                                        <span class="badge badge-blue">@p.DelegateApproverEmail</span>
+                                    }
+                                    else
+                                    {
+                                        <span style="color:var(--text-muted);">None</span>
+                                    }
+                                </td>
                                 <td>@p.SlaHours h</td>
                                 <td>
                                     @if (p.RequiresExecutiveSignOff)
@@ -245,6 +271,7 @@ else
     private string _departmentFilter = string.Empty;
     private string _simDepartment = "ENG-03";
     private decimal _simAmount = 35_000m;
+    private string _simRequesterEmail = string.Empty;
 
     private string _newDeptCode = "OPS-01";
     private decimal _newMinAmount = 0m;
@@ -318,7 +345,8 @@ else
         _error = null;
         try
         {
-            _evaluation = await Api.EvaluateApprovalAsync(new EvaluateApprovalRequest(_simDepartment, _simAmount));
+            var requester = string.IsNullOrWhiteSpace(_simRequesterEmail) ? null : _simRequesterEmail.Trim();
+            _evaluation = await Api.EvaluateApprovalAsync(new EvaluateApprovalRequest(_simDepartment, _simAmount, requester));
         }
         catch (Exception ex)
         {

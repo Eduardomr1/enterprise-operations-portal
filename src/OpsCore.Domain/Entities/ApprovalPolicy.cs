@@ -12,6 +12,10 @@ public sealed class ApprovalPolicy : Entity
     public int SlaHours { get; private set; }
     public bool RequiresExecutiveSignOff { get; private set; }
     public bool IsActive { get; private set; } = true;
+    public string? DelegateApproverEmail { get; private set; }
+    public DateTime? DelegationStartsAtUtc { get; private set; }
+    public DateTime? DelegationEndsAtUtc { get; private set; }
+    public string? DelegationReason { get; private set; }
 
     private ApprovalPolicy() { }
 
@@ -91,4 +95,71 @@ public sealed class ApprovalPolicy : Entity
         IsActive = isActive;
         Touch();
     }
+
+    public void ConfigureDelegation(
+        string delegateApproverEmail,
+        DateTime startsAtUtc,
+        DateTime endsAtUtc,
+        string reason)
+    {
+        if (string.IsNullOrWhiteSpace(delegateApproverEmail))
+        {
+            throw new BusinessRuleValidationException(
+                "approval_policy.invalid_delegate_email",
+                "Delegate approver email is required.");
+        }
+
+        var normalizedEmail = delegateApproverEmail.Trim().ToLowerInvariant();
+        var atIndex = normalizedEmail.IndexOf('@');
+        if (normalizedEmail.Length > 256 || atIndex <= 0 || atIndex == normalizedEmail.Length - 1 || !normalizedEmail[(atIndex + 1)..].Contains('.'))
+        {
+            throw new BusinessRuleValidationException(
+                "approval_policy.invalid_delegate_email",
+                "Delegate approver email must be a valid email address.");
+        }
+
+        var startUtc = DateTime.SpecifyKind(startsAtUtc, DateTimeKind.Utc);
+        var endUtc = DateTime.SpecifyKind(endsAtUtc, DateTimeKind.Utc);
+        if (endUtc <= startUtc)
+        {
+            throw new BusinessRuleValidationException(
+                "approval_policy.invalid_delegation_window",
+                "Delegation end time must be strictly greater than start time.");
+        }
+
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 300)
+        {
+            throw new BusinessRuleValidationException(
+                "approval_policy.invalid_delegation_reason",
+                "Delegation reason is required and must be at most 300 characters.");
+        }
+
+        DelegateApproverEmail = normalizedEmail;
+        DelegationStartsAtUtc = startUtc;
+        DelegationEndsAtUtc = endUtc;
+        DelegationReason = reason.Trim();
+        Touch();
+    }
+
+    public void ClearDelegation()
+    {
+        DelegateApproverEmail = null;
+        DelegationStartsAtUtc = null;
+        DelegationEndsAtUtc = null;
+        DelegationReason = null;
+        Touch();
+    }
+
+    public bool HasActiveDelegation(DateTime utcNow) =>
+        IsActive
+        && !string.IsNullOrWhiteSpace(DelegateApproverEmail)
+        && DelegationStartsAtUtc.HasValue
+        && DelegationEndsAtUtc.HasValue
+        && utcNow >= DelegationStartsAtUtc.Value
+        && utcNow <= DelegationEndsAtUtc.Value;
+
+    public bool ViolatesSeparationOfDuties(string? requesterEmail, DateTime utcNow) =>
+        HasActiveDelegation(utcNow)
+        && !string.IsNullOrWhiteSpace(requesterEmail)
+        && string.Equals(DelegateApproverEmail, requesterEmail.Trim(), StringComparison.OrdinalIgnoreCase);
 }
