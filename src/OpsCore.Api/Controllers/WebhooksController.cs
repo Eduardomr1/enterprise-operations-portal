@@ -1,4 +1,5 @@
 using OpsCore.Api.Extensions;
+using OpsCore.Api.Observability;
 using OpsCore.Application.DTOs;
 using OpsCore.Application.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -10,7 +11,9 @@ namespace OpsCore.Api.Controllers;
 [Route("api/v1/webhooks")]
 [Authorize]
 [Produces("application/json")]
-public sealed class WebhooksController(IWebhookManagementService webhookService) : ControllerBase
+public sealed class WebhooksController(
+    IWebhookManagementService webhookService,
+    OpsCoreMetrics metrics) : ControllerBase
 {
     [HttpGet("subscriptions")]
     [ProducesResponseType(typeof(IReadOnlyList<WebhookSubscriptionDto>), StatusCodes.Status200OK)]
@@ -70,5 +73,39 @@ public sealed class WebhooksController(IWebhookManagementService webhookService)
     {
         var log = await webhookService.RetryDeliveryAsync(id, cancellationToken);
         return Ok(log);
+    }
+
+    [HttpGet("dlq")]
+    [ProducesResponseType(typeof(IReadOnlyList<WebhookDeliveryLogDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<WebhookDeliveryLogDto>>> GetDeadLetterQueue(
+        [FromQuery] Guid? subscriptionId,
+        [FromQuery] int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var logs = await webhookService.GetDeadLetterDeliveriesAsync(subscriptionId, limit, cancellationToken);
+        return Ok(logs);
+    }
+
+    [HttpPost("dlq/{id:guid}/replay")]
+    [Authorize(Policy = "CanManageWebhooks")]
+    [ProducesResponseType(typeof(WebhookDeadLetterReplayResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<WebhookDeadLetterReplayResultDto>> ReplayDeadLetter(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await webhookService.ReplayDeadLetterAsync(
+            id,
+            User.GetDisplayName(),
+            User.GetEmail(),
+            cancellationToken);
+
+        var outcome = result.AlreadyDelivered
+            ? "already_delivered"
+            : result.Delivery.Status.ToLowerInvariant();
+        metrics.RecordWebhookReplay(result.Delivery.Provider, outcome);
+
+        return Ok(result);
     }
 }

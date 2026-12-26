@@ -106,6 +106,8 @@ public sealed class WebhookDeliveryLog : Entity
     public int DurationMs { get; private set; }
     public DateTime DispatchedAtUtc { get; private set; }
     public DateTime? NextRetryAtUtc { get; private set; }
+    public int ReplayCount { get; private set; }
+    public DateTime? LastReplayedAtUtc { get; private set; }
 
     private WebhookDeliveryLog() { }
 
@@ -151,5 +153,16 @@ public sealed class WebhookDeliveryLog : Entity
         }
 
         Touch(DispatchedAtUtc);
+    }
+
+    public bool CanReplayFromDeadLetter() =>
+        Status is WebhookDeliveryStatus.DeadLetter or WebhookDeliveryStatus.Failed;
+
+    public void MarkReplayed(DateTime? utcNow = null)
+    {
+        var now = utcNow ?? DateTime.UtcNow;
+        ReplayCount++;
+        LastReplayedAtUtc = now;
+        Touch(now);
     }
 }

@@ -234,6 +234,8 @@ BEGIN
         [DurationMs]       INT              NOT NULL CONSTRAINT [DF_WebhookLog_Duration] DEFAULT (0),
         [DispatchedAtUtc]  DATETIME2(3)     NOT NULL CONSTRAINT [DF_WebhookLog_Dispatched] DEFAULT (SYSUTCDATETIME()),
         [NextRetryAtUtc]   DATETIME2(3)     NULL,
+        [ReplayCount]      INT              NOT NULL CONSTRAINT [DF_WebhookLog_ReplayCount] DEFAULT (0),
+        [LastReplayedAtUtc] DATETIME2(3)    NULL,
         CONSTRAINT [CK_WebhookLog_Status] CHECK ([Status] IN (N'Pending', N'Delivered', N'Failed', N'DeadLetter')),
         CONSTRAINT [FK_WebhookLog_Subscription] FOREIGN KEY ([SubscriptionId]) REFERENCES [integration].[WebhookSubscriptions]([Id]) ON DELETE CASCADE
     );
@@ -296,11 +298,16 @@ BEGIN
         [SlaHours]                  INT              NOT NULL,
         [RequiresExecutiveSignOff]  BIT              NOT NULL CONSTRAINT [DF_ApprovalPolicies_ExecSignOff] DEFAULT (0),
         [IsActive]                  BIT              NOT NULL CONSTRAINT [DF_ApprovalPolicies_IsActive] DEFAULT (1),
+        [DelegateApproverEmail]     NVARCHAR(256)    NULL,
+        [DelegationStartsAtUtc]     DATETIME2(3)     NULL,
+        [DelegationEndsAtUtc]       DATETIME2(3)     NULL,
+        [DelegationReason]          NVARCHAR(300)    NULL,
         [CreatedAtUtc]              DATETIME2(3)     NOT NULL CONSTRAINT [DF_ApprovalPolicies_CreatedAtUtc] DEFAULT (SYSUTCDATETIME()),
         [UpdatedAtUtc]              DATETIME2(3)     NULL,
         CONSTRAINT [CK_ApprovalPolicies_MinNonNegative] CHECK ([MinAmount] >= 0),
         CONSTRAINT [CK_ApprovalPolicies_RangeValid] CHECK ([MaxAmount] > [MinAmount]),
-        CONSTRAINT [CK_ApprovalPolicies_SlaPositive] CHECK ([SlaHours] > 0)
+        CONSTRAINT [CK_ApprovalPolicies_SlaPositive] CHECK ([SlaHours] > 0),
+        CONSTRAINT [CK_ApprovalPolicies_DelegationWindow] CHECK ([DelegationEndsAtUtc] IS NULL OR [DelegationStartsAtUtc] IS NULL OR [DelegationEndsAtUtc] > [DelegationStartsAtUtc])
     );
 END
 GO

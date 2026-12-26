@@ -39,7 +39,15 @@ public sealed record WebhookDeliveryLogDto(
     string Status,
     int DurationMs,
     DateTime DispatchedAtUtc,
-    DateTime? NextRetryAtUtc);
+    DateTime? NextRetryAtUtc,
+    int ReplayCount = 0,
+    DateTime? LastReplayedAtUtc = null);
+
+public sealed record WebhookDeadLetterReplayResultDto(
+    WebhookDeliveryLogDto Delivery,
+    bool Replayed,
+    bool AlreadyDelivered,
+    string Message);
 
 public sealed record WebhookDispatchSummaryDto(
     int MatchedSubscriptions,

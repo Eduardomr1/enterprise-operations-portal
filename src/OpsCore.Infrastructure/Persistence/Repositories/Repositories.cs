@@ -333,6 +333,27 @@ public sealed class WebhookRepository(OpsCoreDbContext dbContext) : IWebhookRepo
             .Take(limit)
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyList<WebhookDeliveryLog>> GetDeadLetterDeliveriesAsync(
+        Guid? subscriptionId = null,
+        int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var q = dbContext.WebhookDeliveryLogs
+            .AsNoTracking()
+            .Include(l => l.Subscription)
+            .Where(l => l.Status == WebhookDeliveryStatus.DeadLetter);
+
+        if (subscriptionId.HasValue)
+        {
+            q = q.Where(l => l.SubscriptionId == subscriptionId.Value);
+        }
+
+        return await q
+            .OrderByDescending(l => l.DispatchedAtUtc)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
 }
 
 public sealed class AuditRepository(OpsCoreDbContext dbContext) : IAuditRepository

@@ -55,6 +55,7 @@ public interface IWebhookRepository
     Task AddDeliveryLogAsync(WebhookDeliveryLog log, CancellationToken cancellationToken = default);
     Task<WebhookDeliveryLog?> GetDeliveryLogByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<WebhookDeliveryLog>> GetRecentDeliveryLogsAsync(Guid? subscriptionId = null, int limit = 50, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<WebhookDeliveryLog>> GetDeadLetterDeliveriesAsync(Guid? subscriptionId = null, int limit = 50, CancellationToken cancellationToken = default);
 }
 
 public interface IAuditRepository

@@ -227,7 +227,9 @@ All demo personas share password **`OpsAdmin2026!`**:
 | `GET` | `/api/v1/approval-policies` | Authenticated | List configured approval threshold tiers (optional `?departmentCode=` filter) |
 | `GET` | `/api/v1/approval-policies/{id}` | Authenticated | Retrieve a specific approval policy tier by identifier |
 | `POST` | `/api/v1/approval-policies` | `CanManageFinance` | Create an approval policy tier with overlap checks + immutable `ApprovalPolicy.Created` audit event |
-| `POST` | `/api/v1/approval-policies/evaluate` | Authenticated | Evaluate an operation amount and department against active tiers (with `GLOBAL` fallback and executive escalation) |
+| `PUT` | `/api/v1/approval-policies/{id}/delegation` | `CanManageFinance` | Configure time-bounded out-of-office delegation on a policy tier + audit event |
+| `DELETE` | `/api/v1/approval-policies/{id}/delegation` | `CanManageFinance` | Clear active out-of-office delegation on a policy tier + audit event |
+| `POST` | `/api/v1/approval-policies/evaluate` | Authenticated | Evaluate an operation amount and department against active tiers (with `GLOBAL` fallback, active delegation, and Separation of Duties escalation) |
 
 ### Vendor Registry & Contract Spend Cap Governance (`/api/v1/vendors`)
 | Method | Route | Policy | Description |
@@ -248,6 +250,8 @@ All demo personas share password **`OpsAdmin2026!`**:
 | `POST` | `/api/v1/webhooks/subscriptions/{id}/test` | `CanManageWebhooks` | Send signed `webhook.ping` connectivity test |
 | `GET` | `/api/v1/webhooks/deliveries` | Authenticated | Inspect outbound payload, HMAC header, HTTP status & latency |
 | `POST` | `/api/v1/webhooks/deliveries/{id}/retry` | `CanManageWebhooks` | Manually retry a failed/dead-letter delivery |
+| `GET` | `/api/v1/webhooks/dlq` | Authenticated | List dead-lettered webhook deliveries awaiting administrative replay |
+| `POST` | `/api/v1/webhooks/dlq/{id}/replay` | `CanManageWebhooks` | Idempotently replay a dead-letter webhook delivery with audit trail & Prometheus metric |
 | `POST` | `/api/v1/webhooks/simulator/{provider}` | Public (HMAC) | Built-in Monday.com & Wrike receiver verifying `X-OpsCore-Signature-256` |
 
 ### Immutable Audit Trail & Compliance Feed (`/api/v1/audit`)

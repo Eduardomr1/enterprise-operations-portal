@@ -328,5 +328,7 @@ public sealed class WebhookDispatcherService(
             log.Status.ToString(),
             log.DurationMs,
             log.DispatchedAtUtc,
-            log.NextRetryAtUtc);
+            log.NextRetryAtUtc,
+            log.ReplayCount,
+            log.LastReplayedAtUtc);
 }
